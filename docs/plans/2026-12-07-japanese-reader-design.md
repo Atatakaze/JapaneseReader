@@ -19,14 +19,14 @@ A self-hosted Node web app (for local PC or Synology NAS) for daily Japanese rea
 | Explanation language | English (designed so other languages can be added later) |
 | Practice features | Out of scope for v1 (no SRS flashcards, quizzes, writing exercises, or TTS); keep a ☆ saved-words list with CSV export |
 | Currency & pricing | Model price table stored in USD (per 1M tokens, matching Google's published pricing); per-call costs stored internally in USD; all UI costs, budgets, estimates, and remaining credit displayed in NT$ (TWD) using an editable `usdToTwd` setting (default `32`, no live FX fetch). Format: `NT$` + number (1 decimal place for small amounts) |
-| Stack | Angular (standalone components + signals, Angular Material/CDK, PWA) + Node 22 + Express + TypeScript + SQLite; npm workspaces; single Docker container |
+| Stack | Angular (standalone components + signals, Angular Material/CDK, PWA) + Node 26 (built-in `node:sqlite` & `node:crypto` `argon2id`) + Express + TypeScript; npm workspaces; single Docker container |
 
 ## Architecture
 
 ```text
 japanese-reader/            (one git repo, npm workspaces)
 ├─ client/   Angular 2x app  (standalone components + signals, Angular Material/CDK, PWA)
-├─ server/   Node 22 + Express + TypeScript
+├─ server/   Node 26 + Express + TypeScript (built-in node:sqlite & node:crypto argon2id)
 │   ├─ auth/        single-user login (argon2 hash, session cookie, rate-limit)
 │   ├─ sources/     importer modules: yomimaru, shinobi, nhk-easy, rss (shared interface)
 │   ├─ gemini/      @google/genai wrapper → logs tokens + cost on every call
