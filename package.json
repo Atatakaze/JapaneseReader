@@ -1,0 +1,22 @@
+{
+  "name": "japanese-reader",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,magenta \"npm --workspace=server run dev\" \"npm --workspace=client run start\"",
+    "build": "npm --workspace=server run build && npm --workspace=client run build",
+    "test": "npm --workspace=server run test && npm --workspace=client run test -- --watch=false",
+    "test:server": "npm --workspace=server run test",
+    "start": "node server/dist/index.js"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

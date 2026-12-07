@@ -1,0 +1,14 @@
+services:
+  japanese-reader:
+    build: .
+    container_name: japanese-reader
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      - ./data:/app/data
+    env_file:
+      - .env
+    environment:
+      TRUST_PROXY: "${TRUST_PROXY:-1}"
+      DATA_DIR: "/app/data"

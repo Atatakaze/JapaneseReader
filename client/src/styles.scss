@@ -1,0 +1,51 @@
+@import '@angular/material/prebuilt-themes/azure-blue.css';
+
+:root {
+  --jr-bg: #f6f7fb;
+  --jr-surface: #ffffff;
+  --jr-border: #e2e6ef;
+  --jr-muted: #5f6678;
+  --jr-accent: #1967d2;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background-color: var(--jr-bg);
+  font-family:
+    'Inter',
+    'Noto Sans JP',
+    'Yu Gothic UI',
+    'Meiryo',
+    system-ui,
+    -apple-system,
+    sans-serif;
+  color: #1c2029;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.jr-page {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+}
+
+.jr-page-header {
+  margin-bottom: 20px;
+
+  h1 {
+    margin: 0 0 4px;
+    font-size: 1.5rem;
+    font-weight: 600;
+  }
+
+  p {
+    margin: 0;
+    color: var(--jr-muted);
+    font-size: 0.95rem;
+  }
+}
