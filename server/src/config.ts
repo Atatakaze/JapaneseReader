@@ -7,6 +7,7 @@ export interface AppConfig {
   port: number;
   dataDir: string;
   dbPath: string;
+  dictDbPath: string;
   geminiApiKeyEnv: string;
   appPasswordEnv: string;
   trustProxy: boolean;
@@ -21,6 +22,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const defaultDataDir = path.resolve(import.meta.dirname, '../../data');
   const dataDir = path.resolve(env.DATA_DIR || defaultDataDir);
   const dbPath = env.DB_PATH || path.join(dataDir, 'app.db');
+  const dictDbPath = env.DICT_DB_PATH || path.join(dataDir, 'dictionary.db');
   const defaultStaticDir = path.resolve(import.meta.dirname, '../../client/dist/client/browser');
 
   const cookieSecure: CookieSecureMode =
@@ -36,6 +38,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     port: Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 3000,
     dataDir,
     dbPath,
+    dictDbPath,
     geminiApiKeyEnv: (env.GEMINI_API_KEY || '').trim(),
     appPasswordEnv: env.APP_PASSWORD || '',
     trustProxy: env.TRUST_PROXY === '1' || env.TRUST_PROXY === 'true',

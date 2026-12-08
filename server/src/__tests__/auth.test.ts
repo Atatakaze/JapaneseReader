@@ -8,6 +8,7 @@ describe('Auth endpoints & session protection', () => {
   function boot(overrides: Parameters<typeof createApp>[0] = {}): AppInstance {
     const instance = createApp({
       dbPath: ':memory:',
+      dictDbPath: ':memory:',
       disableRateLimit: true,
       cookieSecure: 'false',
       ...overrides,
@@ -18,7 +19,9 @@ describe('Auth endpoints & session protection', () => {
 
   afterEach(() => {
     while (instances.length > 0) {
-      instances.pop()?.db.close();
+      const inst = instances.pop();
+      inst?.dictCtx.close();
+      inst?.db.close();
     }
   });
 

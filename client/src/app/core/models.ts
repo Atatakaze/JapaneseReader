@@ -89,3 +89,79 @@ export interface UsageSummary {
   usdToTwd: number;
   spendUrl: string;
 }
+
+export type DictTab = 'words' | 'kanji' | 'grammar';
+
+export interface DictImportJob {
+  state: 'idle' | 'running' | 'done' | 'error';
+  mode: 'common' | 'full' | null;
+  phase: string;
+  progress: number;
+  error: string | null;
+}
+
+export interface DictStatus {
+  ready: boolean;
+  wordCount: number;
+  kanjiCount: number;
+  grammarCount: number;
+  importedAt: string | null;
+  source: string | null;
+  importJob: DictImportJob;
+}
+
+export interface WordSearchItem {
+  id: string;
+  primaryKanji: string | null;
+  primaryKana: string;
+  common: boolean;
+  jlpt: string | null;
+  glossPreview: string;
+}
+
+export interface WordDetail {
+  id: string;
+  primaryKanji: string | null;
+  primaryKana: string;
+  common: boolean;
+  jlpt: string | null;
+  kanji: Array<{ text: string; common: boolean }>;
+  kana: Array<{ text: string; common: boolean }>;
+  senses: Array<{ pos: string[]; glosses: string[] }>;
+  jishoUrl: string;
+  weblioUrl: string;
+  examples: Array<{ articleId: number; articleTitle: string; sentence: string }>;
+}
+
+export interface KanjiItem {
+  literal: string;
+  meanings: string[];
+  onReadings: string[];
+  kunReadings: string[];
+  grade: number | null;
+  strokeCount: number | null;
+  jlpt: number | null;
+  frequency: number | null;
+}
+
+export interface KanjiDetail extends KanjiItem {
+  jishoUrl: string;
+  examples: Array<{ articleId: number; articleTitle: string; sentence: string }>;
+}
+
+export interface GrammarPoint {
+  id: string;
+  pattern: string;
+  reading: string;
+  level: string;
+  meaning: string;
+  formation: string;
+  note: string;
+  exampleJp: string;
+  exampleEn: string;
+  detailedExplanation: string | null;
+}
+
+export interface GrammarDetail extends GrammarPoint {
+  examples: Array<{ articleId: number; articleTitle: string; sentence: string }>;
+}

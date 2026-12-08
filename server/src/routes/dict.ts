@@ -1,0 +1,115 @@
+import { Router } from 'express';
+import type { DatabaseSync } from 'node:sqlite';
+import { z } from 'zod';
+import { requireAuth } from '../auth/middleware.js';
+import { getDictionaryStatus } from '../dict/dictionary-db.js';
+import { getGrammarById, getGrammarCount, searchGrammar } from '../dict/grammar.js';
+import {
+  startBackgroundDictionaryImport,
+  type DictContext,
+  type DictImportMode,
+} from '../dict/importer.js';
+import { getKanjiByChar, getWordById, searchKanji, searchWords } from '../dict/search.js';
+import { tokenizeText } from '../nlp/tokenizer.js';
+
+const ImportBodySchema = z.object({
+  mode: z.enum(['common', 'full']).optional(),
+});
+
+const TokenizeBodySchema = z.object({
+  text: z.string().max(10_000),
+});
+
+export function createDictRouter(appDb: DatabaseSync, dictCtx: DictContext): Router {
+  const router = Router();
+  router.use(requireAuth(appDb));
+
+  router.get('/status', (_req, res) => {
+    const dictStatus = getDictionaryStatus(dictCtx.db);
+    const grammarCount = getGrammarCount(appDb);
+    res.json({
+      ...dictStatus,
+      grammarCount,
+      importJob: dictCtx.importJob,
+    });
+  });
+
+  router.post('/import', (req, res) => {
+    const parsed = ImportBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid import mode' });
+      return;
+    }
+
+    const mode: DictImportMode = parsed.data.mode ?? 'full';
+    const started = startBackgroundDictionaryImport(dictCtx, mode);
+    if (!started) {
+      res.status(409).json({ error: 'Dictionary import is already running' });
+      return;
+    }
+
+    res.status(202).json({ started: true, mode });
+  });
+
+  router.get('/search', (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    const tab = typeof req.query.tab === 'string' ? req.query.tab : 'words';
+    const level = typeof req.query.level === 'string' ? req.query.level : undefined;
+
+    if (tab === 'words') {
+      res.json({ tab, query: q, results: searchWords(dictCtx.db, q) });
+      return;
+    }
+
+    if (tab === 'kanji') {
+      res.json({ tab, query: q, results: searchKanji(dictCtx.db, q) });
+      return;
+    }
+
+    if (tab === 'grammar') {
+      res.json({ tab, query: q, results: searchGrammar(appDb, q, level) });
+      return;
+    }
+
+    res.status(400).json({ error: 'Invalid tab; expected words, kanji, or grammar' });
+  });
+
+  router.get('/word/:id', (req, res) => {
+    const detail = getWordById(dictCtx.db, req.params.id);
+    if (!detail) {
+      res.status(404).json({ error: 'Word not found' });
+      return;
+    }
+    res.json(detail);
+  });
+
+  router.get('/kanji/:char', (req, res) => {
+    const detail = getKanjiByChar(dictCtx.db, req.params.char);
+    if (!detail) {
+      res.status(404).json({ error: 'Kanji not found' });
+      return;
+    }
+    res.json(detail);
+  });
+
+  router.get('/grammar/:id', (req, res) => {
+    const detail = getGrammarById(appDb, req.params.id);
+    if (!detail) {
+      res.status(404).json({ error: 'Grammar point not found' });
+      return;
+    }
+    res.json(detail);
+  });
+
+  router.post('/tokenize', async (req, res) => {
+    const parsed = TokenizeBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid text payload' });
+      return;
+    }
+    const tokens = await tokenizeText(parsed.data.text);
+    res.json({ tokens });
+  });
+
+  return router;
+}

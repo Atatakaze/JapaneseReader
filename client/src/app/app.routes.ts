@@ -1,10 +1,10 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './core/auth.guard';
 import { ShellComponent } from './layout/shell.component';
+import { DictionaryComponent } from './pages/dictionary/dictionary.component';
 import { LoginComponent } from './pages/login/login.component';
 import {
   ArchivePlaceholderComponent,
-  DictionaryPlaceholderComponent,
   TodayPlaceholderComponent,
 } from './pages/placeholders/placeholders.component';
 import { SettingsComponent } from './pages/settings/settings.component';
@@ -18,7 +18,7 @@ export const routes: Routes = [
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'today' },
       { path: 'today', component: TodayPlaceholderComponent },
-      { path: 'dictionary', component: DictionaryPlaceholderComponent },
+      { path: 'dictionary', component: DictionaryComponent },
       { path: 'archive', component: ArchivePlaceholderComponent },
       { path: 'settings', component: SettingsComponent },
     ],

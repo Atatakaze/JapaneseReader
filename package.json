@@ -14,6 +14,7 @@
     "build": "npm --workspace=server run build && npm --workspace=client run build",
     "test": "npm --workspace=server run test && npm --workspace=client run test -- --watch=false",
     "test:server": "npm --workspace=server run test",
+    "import:dict": "npx tsx scripts/import-jmdict.ts",
     "start": "node server/dist/index.js"
   },
   "devDependencies": {

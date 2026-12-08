@@ -28,6 +28,7 @@ RUN npm ci --omit=dev --workspace=server --include-workspace-root=false \
     && npm cache clean --force
 
 COPY --from=builder /app/server/dist /app/server/dist
+COPY --from=builder /app/server/data /app/server/data
 COPY --from=builder /app/client/dist/client/browser /app/public
 
 RUN mkdir -p /app/data && chown -R node:node /app

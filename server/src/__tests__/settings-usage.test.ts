@@ -8,6 +8,7 @@ describe('Settings & NT$ usage summary', () => {
   async function bootAuthed(overrides: Parameters<typeof createApp>[0] = {}) {
     const instance = createApp({
       dbPath: ':memory:',
+      dictDbPath: ':memory:',
       appPasswordEnv: 'test-password-123',
       disableRateLimit: true,
       cookieSecure: 'false',
@@ -27,7 +28,9 @@ describe('Settings & NT$ usage summary', () => {
 
   afterEach(() => {
     while (instances.length > 0) {
-      instances.pop()?.db.close();
+      const inst = instances.pop();
+      inst?.dictCtx.close();
+      inst?.db.close();
     }
   });
 

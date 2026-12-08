@@ -7,20 +7,27 @@ import type { DatabaseSync } from 'node:sqlite';
 import { initPasswordFromEnv } from './auth/session.js';
 import { loadConfig, type AppConfig } from './config.js';
 import { openDatabase } from './db/database.js';
+import { seedGrammarPoints } from './dict/grammar.js';
+import { createDictContext, type DictContext } from './dict/importer.js';
 import { createAuthRouter } from './routes/auth.js';
+import { createDictRouter } from './routes/dict.js';
 import { createSettingsRouter } from './routes/settings.js';
 import { createUsageRouter } from './routes/usage.js';
 
 export interface AppInstance {
   app: Express;
   db: DatabaseSync;
+  dictCtx: DictContext;
   config: AppConfig;
 }
 
 export function createApp(overrides: Partial<AppConfig> = {}): AppInstance {
   const config: AppConfig = { ...loadConfig(), ...overrides };
   const db = openDatabase(config.dbPath);
+  seedGrammarPoints(db);
   initPasswordFromEnv(db, config.appPasswordEnv);
+
+  const dictCtx = createDictContext(config.dictDbPath);
 
   const app = express();
   if (config.trustProxy) {
@@ -42,6 +49,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppInstance {
   app.use('/api/auth', createAuthRouter(db, config));
   app.use('/api/settings', createSettingsRouter(db, config));
   app.use('/api/usage', createUsageRouter(db));
+  app.use('/api/dict', createDictRouter(db, dictCtx));
 
   if (fs.existsSync(config.staticDir)) {
     app.use(express.static(config.staticDir));
@@ -50,5 +58,5 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppInstance {
     });
   }
 
-  return { app, db, config };
+  return { app, db, dictCtx, config };
 }

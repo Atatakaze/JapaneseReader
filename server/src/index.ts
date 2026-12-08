@@ -1,6 +1,6 @@
 import { createApp } from './app.js';
 
-const { app, db, config } = createApp();
+const { app, db, dictCtx, config } = createApp();
 
 const server = app.listen(config.port, () => {
   console.log(`Japanese Reader server listening on http://0.0.0.0:${config.port}`);
@@ -9,6 +9,7 @@ const server = app.listen(config.port, () => {
 function shutdown(signal: string): void {
   console.log(`Received ${signal}, shutting down...`);
   server.close(() => {
+    dictCtx.close();
     db.close();
     process.exit(0);
   });
