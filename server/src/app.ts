@@ -14,7 +14,13 @@ import { createAuthRouter } from './routes/auth.js';
 import { createDictRouter } from './routes/dict.js';
 import { createSavedWordsRouter } from './routes/saved-words.js';
 import { createSettingsRouter } from './routes/settings.js';
+import { createSourcesRouter } from './routes/sources.js';
 import { createUsageRouter } from './routes/usage.js';
+import type { FetchLike } from './sources/types.js';
+
+export interface CreateAppOptions extends Partial<AppConfig> {
+  fetchImpl?: FetchLike;
+}
 
 export interface AppInstance {
   app: Express;
@@ -23,8 +29,9 @@ export interface AppInstance {
   config: AppConfig;
 }
 
-export function createApp(overrides: Partial<AppConfig> = {}): AppInstance {
-  const config: AppConfig = { ...loadConfig(), ...overrides };
+export function createApp(overrides: CreateAppOptions = {}): AppInstance {
+  const { fetchImpl, ...configOverrides } = overrides;
+  const config: AppConfig = { ...loadConfig(), ...configOverrides };
   const db = openDatabase(config.dbPath);
   seedGrammarPoints(db);
   initPasswordFromEnv(db, config.appPasswordEnv);
@@ -54,6 +61,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppInstance {
   app.use('/api/dict', createDictRouter(db, dictCtx));
   app.use('/api/articles', createArticlesRouter(db, dictCtx));
   app.use('/api/saved-words', createSavedWordsRouter(db));
+  app.use('/api/sources', createSourcesRouter(db, dictCtx, fetchImpl));
 
   if (fs.existsSync(config.staticDir)) {
     app.use(express.static(config.staticDir));

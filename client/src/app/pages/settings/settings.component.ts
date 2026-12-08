@@ -1,6 +1,7 @@
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { firstValueFrom } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
@@ -25,6 +26,13 @@ interface PriceRow {
   model: string;
   inputPer1M: number;
   outputPer1M: number;
+}
+
+interface SourceHealthEntry {
+  status: 'ok' | 'warning' | 'unknown';
+  lastCheckedAt: string | null;
+  lastError: string | null;
+  itemCount: number;
 }
 
 @Component({
@@ -119,15 +127,53 @@ interface PriceRow {
             </mat-card-header>
             <mat-card-content class="card-stack">
               <div class="toggle-list">
-                <mat-slide-toggle [(ngModel)]="yomimaru">
-                  Yomimaru (Yominews — leveled feeds)
-                </mat-slide-toggle>
-                <mat-slide-toggle [(ngModel)]="shinobi">
-                  Shinobi Japanese (graded stories Pre-N5–N2)
-                </mat-slide-toggle>
-                <mat-slide-toggle [(ngModel)]="nhkEasy">
-                  NHK News Web Easy (optional)
-                </mat-slide-toggle>
+                <div class="source-row">
+                  <mat-slide-toggle [(ngModel)]="yomimaru">
+                    Yomimaru (Yominews — leveled feeds)
+                  </mat-slide-toggle>
+                  <div class="source-status">
+                    @if (sourceHealth()['yomimaru']; as h) {
+                      <span [class]="h.status === 'ok' ? 'health-ok' : 'health-warn'" [title]="h.lastError || ''">
+                        {{ h.status === 'ok' ? '✓ ' + h.itemCount + ' items' : '⚠️ ' + (h.lastError || 'Error') }}
+                      </span>
+                    }
+                    <button mat-button type="button" [disabled]="testingSource() === 'yomimaru'" (click)="testSource('yomimaru')">
+                      {{ testingSource() === 'yomimaru' ? 'Testing...' : 'Test' }}
+                    </button>
+                  </div>
+                </div>
+
+                <div class="source-row">
+                  <mat-slide-toggle [(ngModel)]="shinobi">
+                    Shinobi Japanese (graded stories Pre-N5–N2)
+                  </mat-slide-toggle>
+                  <div class="source-status">
+                    @if (sourceHealth()['shinobi']; as h) {
+                      <span [class]="h.status === 'ok' ? 'health-ok' : 'health-warn'" [title]="h.lastError || ''">
+                        {{ h.status === 'ok' ? '✓ ' + h.itemCount + ' items' : '⚠️ ' + (h.lastError || 'Error') }}
+                      </span>
+                    }
+                    <button mat-button type="button" [disabled]="testingSource() === 'shinobi'" (click)="testSource('shinobi')">
+                      {{ testingSource() === 'shinobi' ? 'Testing...' : 'Test' }}
+                    </button>
+                  </div>
+                </div>
+
+                <div class="source-row">
+                  <mat-slide-toggle [(ngModel)]="nhkEasy">
+                    NHK News Web Easy (optional)
+                  </mat-slide-toggle>
+                  <div class="source-status">
+                    @if (sourceHealth()['nhk-easy']; as h) {
+                      <span [class]="h.status === 'ok' ? 'health-ok' : 'health-warn'" [title]="h.lastError || ''">
+                        {{ h.status === 'ok' ? '✓ ' + h.itemCount + ' items' : '⚠️ ' + (h.lastError || 'Error') }}
+                      </span>
+                    }
+                    <button mat-button type="button" [disabled]="testingSource() === 'nhk-easy'" (click)="testSource('nhk-easy')">
+                      {{ testingSource() === 'nhk-easy' ? 'Testing...' : 'Test' }}
+                    </button>
+                  </div>
+                </div>
               </div>
 
               <mat-divider />
@@ -401,6 +447,35 @@ interface PriceRow {
       gap: 12px;
     }
 
+    .source-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .source-status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+    }
+
+    .health-ok {
+      color: #137333;
+      font-weight: 500;
+    }
+
+    .health-warn {
+      color: #b06000;
+      font-weight: 500;
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     .rss-list,
     .price-list {
       display: flex;
@@ -478,10 +553,13 @@ export class SettingsComponent implements OnInit {
   protected readonly settingsService = inject(SettingsService);
   private readonly usageService = inject(UsageService);
   private readonly authService = inject(AuthService);
+  private readonly http = inject(HttpClient);
 
   protected readonly jlptLevels = JLPT_LEVELS;
   protected readonly availableCategories = AVAILABLE_CATEGORIES;
   protected readonly loaded = signal(false);
+  protected readonly sourceHealth = signal<Record<string, SourceHealthEntry>>({});
+  protected readonly testingSource = signal<string | null>(null);
 
   protected level: JlptLevel = 'N3';
   protected explanationLanguage: 'en' = 'en';
@@ -518,9 +596,25 @@ export class SettingsComponent implements OnInit {
   protected readonly pwError = signal<string | null>(null);
 
   async ngOnInit(): Promise<void> {
-    const current = this.settingsService.settings() ?? (await this.settingsService.load());
+    const [current, healthRes] = await Promise.all([
+      this.settingsService.settings() ? Promise.resolve(this.settingsService.settings()!) : this.settingsService.load(),
+      firstValueFrom(this.http.get<{ health: Record<string, SourceHealthEntry> }>('/api/sources/status')).catch(() => ({ health: {} })),
+    ]);
     this.hydrateForm(current);
+    this.sourceHealth.set(healthRes.health);
     this.loaded.set(true);
+  }
+
+  protected async testSource(source: 'yomimaru' | 'shinobi' | 'nhk-easy'): Promise<void> {
+    this.testingSource.set(source);
+    try {
+      const res = await firstValueFrom(
+        this.http.post<{ sourceId: string; health: SourceHealthEntry }>('/api/sources/test', { source }),
+      );
+      this.sourceHealth.update((map) => ({ ...map, [res.sourceId]: res.health }));
+    } finally {
+      this.testingSource.set(null);
+    }
   }
 
   private hydrateForm(s: PublicSettings): void {
