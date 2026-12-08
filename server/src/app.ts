@@ -9,9 +9,11 @@ import { loadConfig, type AppConfig } from './config.js';
 import { openDatabase } from './db/database.js';
 import { seedGrammarPoints } from './dict/grammar.js';
 import { createDictContext, type DictContext } from './dict/importer.js';
+import { GeminiService, type GeminiTransport } from './gemini/client.js';
 import { createArticlesRouter } from './routes/articles.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createDictRouter } from './routes/dict.js';
+import { createPacksRouter } from './routes/packs.js';
 import { createSavedWordsRouter } from './routes/saved-words.js';
 import { createSettingsRouter } from './routes/settings.js';
 import { createSourcesRouter } from './routes/sources.js';
@@ -20,23 +22,32 @@ import type { FetchLike } from './sources/types.js';
 
 export interface CreateAppOptions extends Partial<AppConfig> {
   fetchImpl?: FetchLike;
+  geminiTransport?: GeminiTransport;
+  geminiRetryBaseDelayMs?: number;
 }
 
 export interface AppInstance {
   app: Express;
   db: DatabaseSync;
   dictCtx: DictContext;
+  gemini: GeminiService;
   config: AppConfig;
 }
 
 export function createApp(overrides: CreateAppOptions = {}): AppInstance {
-  const { fetchImpl, ...configOverrides } = overrides;
+  const { fetchImpl, geminiTransport, geminiRetryBaseDelayMs, ...configOverrides } = overrides;
   const config: AppConfig = { ...loadConfig(), ...configOverrides };
   const db = openDatabase(config.dbPath);
   seedGrammarPoints(db);
   initPasswordFromEnv(db, config.appPasswordEnv);
 
   const dictCtx = createDictContext(config.dictDbPath);
+  const gemini = new GeminiService(
+    db,
+    config.geminiApiKeyEnv,
+    geminiTransport,
+    geminiRetryBaseDelayMs,
+  );
 
   const app = express();
   if (config.trustProxy) {
@@ -62,6 +73,7 @@ export function createApp(overrides: CreateAppOptions = {}): AppInstance {
   app.use('/api/articles', createArticlesRouter(db, dictCtx));
   app.use('/api/saved-words', createSavedWordsRouter(db));
   app.use('/api/sources', createSourcesRouter(db, dictCtx, fetchImpl));
+  app.use('/api/packs', createPacksRouter(db, dictCtx, gemini, config, fetchImpl));
 
   if (fs.existsSync(config.staticDir)) {
     app.use(express.static(config.staticDir));
@@ -70,5 +82,5 @@ export function createApp(overrides: CreateAppOptions = {}): AppInstance {
     });
   }
 
-  return { app, db, dictCtx, config };
+  return { app, db, dictCtx, gemini, config };
 }

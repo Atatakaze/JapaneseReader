@@ -4,8 +4,14 @@ import { DatabaseSync } from 'node:sqlite';
 import { migration001Initial, type Migration } from './migrations/001_initial.js';
 import { migration002Grammar } from './migrations/002_grammar.js';
 import { migration003Articles } from './migrations/003_articles.js';
+import { migration004DailyPacks } from './migrations/004_daily_packs.js';
 
-const MIGRATIONS: Migration[] = [migration001Initial, migration002Grammar, migration003Articles];
+const MIGRATIONS: Migration[] = [
+  migration001Initial,
+  migration002Grammar,
+  migration003Articles,
+  migration004DailyPacks,
+];
 
 export function openDatabase(dbPath: string): DatabaseSync {
   if (dbPath !== ':memory:') {

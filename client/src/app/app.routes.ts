@@ -17,9 +17,7 @@ export const routes: Routes = [
       {
         path: 'today',
         loadComponent: () =>
-          import('./pages/placeholders/placeholders.component').then(
-            (m) => m.TodayPlaceholderComponent,
-          ),
+          import('./pages/today/today.component').then((m) => m.TodayComponent),
       },
       {
         path: 'read/:id',

@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@google/genai": "^3.8.0",
     "cheerio": "^1.0.0",
     "cookie-parser": "^1.4.7",
     "dotenv": "^16.4.7",

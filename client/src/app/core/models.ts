@@ -241,3 +241,51 @@ export interface SavedWord {
   contextSentence: string | null;
   createdAt: string;
 }
+
+export interface PackVocabItem {
+  headword: string;
+  reading: string;
+  meaning: string;
+  dictEntryId: string | null;
+  articleId: number;
+  articleTitle: string;
+}
+
+export interface DailyPackDetail {
+  id: number;
+  packDate: string;
+  level: string;
+  status: string;
+  warnings: string[];
+  articles: ArticleSummary[];
+  vocab: PackVocabItem[];
+  grammar: GrammarPoint[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PackEstimate {
+  model: string;
+  realCount: number;
+  llmCount: number;
+  vocabCount: number;
+  grammarCount: number;
+  plannedGeminiCalls: number;
+  estimatedInputTokens: number;
+  estimatedOutputTokens: number;
+  estimatedTokens: number;
+  estimatedCostUsd: number;
+  estimatedCostTwd: number;
+  monthCostTwd: number;
+  monthlyBudgetTwd: number;
+  estimatedRemainingCreditTwd: number;
+  withinBudget: boolean;
+  hasApiKey: boolean;
+}
+
+export interface PackProgressEvent {
+  step: string;
+  status: 'running' | 'done' | 'warning';
+  message: string;
+  progress: number;
+}
