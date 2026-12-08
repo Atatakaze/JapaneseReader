@@ -3,8 +3,9 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { migration001Initial, type Migration } from './migrations/001_initial.js';
 import { migration002Grammar } from './migrations/002_grammar.js';
+import { migration003Articles } from './migrations/003_articles.js';
 
-const MIGRATIONS: Migration[] = [migration001Initial, migration002Grammar];
+const MIGRATIONS: Migration[] = [migration001Initial, migration002Grammar, migration003Articles];
 
 export function openDatabase(dbPath: string): DatabaseSync {
   if (dbPath !== ':memory:') {

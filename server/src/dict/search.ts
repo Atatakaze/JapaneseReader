@@ -251,6 +251,41 @@ export function searchKanji(dictDb: DatabaseSync, query: string, limit = 30): Ka
   return rows.map(mapKanjiRow);
 }
 
+export function lookupWordByTerm(
+  dictDb: DatabaseSync,
+  term: string,
+  reading?: string,
+): WordDetail | null {
+  const trimmed = term.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const candidates = [trimmed];
+  if (reading && reading.trim() && reading.trim() !== trimmed) {
+    candidates.push(reading.trim());
+  }
+
+  for (const cand of candidates) {
+    const row = dictDb
+      .prepare(
+        `SELECT e.id
+         FROM dict_entry_readings r
+         JOIN dict_entries e ON e.id = r.entry_id
+         WHERE r.text = ?
+         ORDER BY e.common DESC, LENGTH(e.primary_kana) ASC
+         LIMIT 1`,
+      )
+      .get(cand) as { id: string } | undefined;
+
+    if (row) {
+      return getWordById(dictDb, row.id);
+    }
+  }
+
+  return null;
+}
+
 export function getKanjiByChar(dictDb: DatabaseSync, char: string): KanjiDetail | null {
   const literal = [...char.trim()][0];
   if (!literal) {

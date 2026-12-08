@@ -9,7 +9,13 @@ import {
   type DictContext,
   type DictImportMode,
 } from '../dict/importer.js';
-import { getKanjiByChar, getWordById, searchKanji, searchWords } from '../dict/search.js';
+import {
+  getKanjiByChar,
+  getWordById,
+  lookupWordByTerm,
+  searchKanji,
+  searchWords,
+} from '../dict/search.js';
 import { tokenizeText } from '../nlp/tokenizer.js';
 
 const ImportBodySchema = z.object({
@@ -72,6 +78,19 @@ export function createDictRouter(appDb: DatabaseSync, dictCtx: DictContext): Rou
     }
 
     res.status(400).json({ error: 'Invalid tab; expected words, kanji, or grammar' });
+  });
+
+  router.get('/lookup', (req, res) => {
+    const term = typeof req.query.term === 'string' ? req.query.term : '';
+    const reading = typeof req.query.reading === 'string' ? req.query.reading : undefined;
+    const entry = lookupWordByTerm(dictCtx.db, term, reading);
+    res.json({
+      term,
+      reading: reading ?? null,
+      entry,
+      jishoUrl: `https://jisho.org/search/${encodeURIComponent(term)}`,
+      weblioUrl: `https://www.weblio.jp/content/${encodeURIComponent(term)}`,
+    });
   });
 
   router.get('/word/:id', (req, res) => {

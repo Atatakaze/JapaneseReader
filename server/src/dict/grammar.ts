@@ -178,8 +178,24 @@ export function getGrammarById(db: DatabaseSync, id: string): GrammarDetail | nu
   if (!row) {
     return null;
   }
+
+  const exampleRows = db
+    .prepare(
+      `SELECT ag.article_id, a.title AS article_title, ag.sentence
+       FROM article_grammar ag
+       JOIN articles a ON a.id = ag.article_id
+       WHERE ag.grammar_point_id = ?
+       ORDER BY ag.id DESC
+       LIMIT 10`,
+    )
+    .all(id) as Array<{ article_id: number; article_title: string; sentence: string }>;
+
   return {
     ...mapRow(row),
-    examples: [],
+    examples: exampleRows.map((e) => ({
+      articleId: Number(e.article_id),
+      articleTitle: e.article_title,
+      sentence: e.sentence,
+    })),
   };
 }

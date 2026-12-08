@@ -9,8 +9,10 @@ import { loadConfig, type AppConfig } from './config.js';
 import { openDatabase } from './db/database.js';
 import { seedGrammarPoints } from './dict/grammar.js';
 import { createDictContext, type DictContext } from './dict/importer.js';
+import { createArticlesRouter } from './routes/articles.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createDictRouter } from './routes/dict.js';
+import { createSavedWordsRouter } from './routes/saved-words.js';
 import { createSettingsRouter } from './routes/settings.js';
 import { createUsageRouter } from './routes/usage.js';
 
@@ -50,6 +52,8 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppInstance {
   app.use('/api/settings', createSettingsRouter(db, config));
   app.use('/api/usage', createUsageRouter(db));
   app.use('/api/dict', createDictRouter(db, dictCtx));
+  app.use('/api/articles', createArticlesRouter(db, dictCtx));
+  app.use('/api/saved-words', createSavedWordsRouter(db));
 
   if (fs.existsSync(config.staticDir)) {
     app.use(express.static(config.staticDir));

@@ -165,3 +165,79 @@ export interface GrammarPoint {
 export interface GrammarDetail extends GrammarPoint {
   examples: Array<{ articleId: number; articleTitle: string; sentence: string }>;
 }
+
+export interface FuriganaSegment {
+  text: string;
+  ruby?: string;
+}
+
+export interface ArticleSummary {
+  id: number;
+  title: string;
+  source: string;
+  url: string | null;
+  isAiGenerated: boolean;
+  category: string;
+  level: string;
+  readingTimeMin: number;
+  isRead: boolean;
+  publishedAt: string | null;
+  createdAt: string;
+}
+
+export interface ArticleToken {
+  id: number;
+  tokenIndex: number;
+  surface: string;
+  reading: string | null;
+  dictForm: string;
+  pos: string;
+  startOffset: number;
+  endOffset: number;
+  segments: FuriganaSegment[];
+  dictEntryId: string | null;
+  jlptLevel: string | null;
+}
+
+export interface ArticleGrammarMatch {
+  id: number;
+  grammarPointId: string;
+  pattern: string;
+  reading: string;
+  level: string;
+  meaning: string;
+  formation: string;
+  note: string;
+  exampleJp: string;
+  exampleEn: string;
+  matchedText: string;
+  sentence: string;
+  startOffset: number;
+  endOffset: number;
+}
+
+export interface ArticleDetail extends ArticleSummary {
+  body: string;
+  tokens: ArticleToken[];
+  grammar: ArticleGrammarMatch[];
+}
+
+export interface WordLookupResponse {
+  term: string;
+  reading: string | null;
+  entry: WordDetail | null;
+  jishoUrl: string;
+  weblioUrl: string;
+}
+
+export interface SavedWord {
+  id: number;
+  dictEntryId: string | null;
+  headword: string;
+  reading: string;
+  meaning: string;
+  jlptLevel: string | null;
+  articleId: number | null;
+  contextSentence: string | null;
+  createdAt: string;
+}

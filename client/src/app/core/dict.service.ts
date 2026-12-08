@@ -9,6 +9,7 @@ import type {
   KanjiDetail,
   KanjiItem,
   WordDetail,
+  WordLookupResponse,
   WordSearchItem,
 } from './models';
 
@@ -58,6 +59,14 @@ export class DictService {
 
   async getWord(id: string): Promise<WordDetail> {
     return firstValueFrom(this.http.get<WordDetail>(`/api/dict/word/${encodeURIComponent(id)}`));
+  }
+
+  async lookupWord(term: string, reading?: string | null): Promise<WordLookupResponse> {
+    let params = new HttpParams().set('term', term);
+    if (reading) {
+      params = params.set('reading', reading);
+    }
+    return firstValueFrom(this.http.get<WordLookupResponse>('/api/dict/lookup', { params }));
   }
 
   async getKanji(char: string): Promise<KanjiDetail> {
