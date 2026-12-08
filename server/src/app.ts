@@ -12,6 +12,7 @@ import { createDictContext, type DictContext } from './dict/importer.js';
 import { GeminiService, type GeminiTransport } from './gemini/client.js';
 import { createArticlesRouter } from './routes/articles.js';
 import { createAuthRouter } from './routes/auth.js';
+import { createChatRouter } from './routes/chat.js';
 import { createDictRouter } from './routes/dict.js';
 import { createPacksRouter } from './routes/packs.js';
 import { createSavedWordsRouter } from './routes/saved-words.js';
@@ -74,6 +75,7 @@ export function createApp(overrides: CreateAppOptions = {}): AppInstance {
   app.use('/api/saved-words', createSavedWordsRouter(db));
   app.use('/api/sources', createSourcesRouter(db, dictCtx, fetchImpl));
   app.use('/api/packs', createPacksRouter(db, dictCtx, gemini, config, fetchImpl));
+  app.use('/api', createChatRouter(db, gemini));
 
   if (fs.existsSync(config.staticDir)) {
     app.use(express.static(config.staticDir));

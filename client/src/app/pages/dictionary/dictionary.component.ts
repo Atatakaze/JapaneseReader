@@ -8,7 +8,9 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTabsModule } from '@angular/material/tabs';
+import { ChatService } from '../../core/chat.service';
 import { DictService } from '../../core/dict.service';
+import { UsageService } from '../../core/usage.service';
 import {
   JLPT_LEVELS,
   type DictTab,
@@ -238,6 +240,15 @@ const TABS: DictTab[] = ['words', 'kanji', 'grammar'];
                 </ol>
 
                 <div class="external-links">
+                  <button
+                    mat-stroked-button
+                    color="primary"
+                    type="button"
+                    [disabled]="explaining()"
+                    (click)="askGemini('word', w.primaryKanji || w.primaryKana)"
+                  >
+                    {{ explaining() ? 'Asking Gemini...' : '💬 Ask Gemini' }}
+                  </button>
                   <a mat-stroked-button [href]="w.jishoUrl" target="_blank" rel="noopener noreferrer">
                     Open in Jisho
                   </a>
@@ -250,6 +261,10 @@ const TABS: DictTab[] = ['words', 'kanji', 'grammar'];
                     Open in Weblio
                   </a>
                 </div>
+
+                @if (aiExplanation()) {
+                  <div class="ai-box">{{ aiExplanation() }}</div>
+                }
               </mat-card-content>
             </mat-card>
           } @else if (activeTab() === 'kanji' && selectedKanji(); as k) {
@@ -328,6 +343,22 @@ const TABS: DictTab[] = ['words', 'kanji', 'grammar'];
                   <div class="example-jp">{{ g.exampleJp }}</div>
                   <div class="example-en">{{ g.exampleEn }}</div>
                 </div>
+
+                <div>
+                  <button
+                    mat-stroked-button
+                    color="primary"
+                    type="button"
+                    [disabled]="explaining()"
+                    (click)="askGemini('grammar', g.pattern, g.id)"
+                  >
+                    {{ explaining() ? 'Asking Gemini...' : '💬 Ask Gemini for Nuance' }}
+                  </button>
+                </div>
+
+                @if (aiExplanation() || g.detailedExplanation) {
+                  <div class="ai-box">{{ aiExplanation() || g.detailedExplanation }}</div>
+                }
               </mat-card-content>
             </mat-card>
           } @else {
@@ -611,6 +642,16 @@ const TABS: DictTab[] = ['words', 'kanji', 'grammar'];
       margin-top: 4px;
     }
 
+    .ai-box {
+      padding: 12px;
+      border-radius: 8px;
+      background: #f3f7ff;
+      border: 1px solid #c5d9f8;
+      white-space: pre-wrap;
+      font-size: 0.88rem;
+      line-height: 1.5;
+    }
+
     .empty-hint,
     .empty-detail {
       color: var(--jr-muted);
@@ -622,7 +663,12 @@ const TABS: DictTab[] = ['words', 'kanji', 'grammar'];
 })
 export class DictionaryComponent implements OnInit, OnDestroy {
   protected readonly dictService = inject(DictService);
+  private readonly chatService = inject(ChatService);
+  private readonly usageService = inject(UsageService);
   protected readonly jlptLevels = JLPT_LEVELS;
+
+  protected readonly explaining = signal(false);
+  protected readonly aiExplanation = signal<string | null>(null);
 
   protected readonly query = signal('');
   protected readonly tabIndex = signal(0);
@@ -756,17 +802,39 @@ export class DictionaryComponent implements OnInit, OnDestroy {
   }
 
   protected async selectWord(id: string): Promise<void> {
+    this.aiExplanation.set(null);
     const detail = await this.dictService.getWord(id);
     this.selectedWord.set(detail);
   }
 
   protected async selectKanji(literal: string): Promise<void> {
+    this.aiExplanation.set(null);
     const detail = await this.dictService.getKanji(literal);
     this.selectedKanji.set(detail);
   }
 
   protected async selectGrammar(id: string): Promise<void> {
+    this.aiExplanation.set(null);
     const detail = await this.dictService.getGrammar(id);
     this.selectedGrammar.set(detail);
+  }
+
+  protected async askGemini(
+    kind: 'word' | 'kanji' | 'grammar',
+    term: string,
+    id?: string,
+  ): Promise<void> {
+    this.explaining.set(true);
+    try {
+      const res = await this.chatService.explainDictItem({ kind, term, id });
+      this.aiExplanation.set(res.explanation);
+      if (!res.cached) {
+        await this.usageService.load();
+      }
+    } catch (err) {
+      this.aiExplanation.set(err instanceof Error ? err.message : 'Failed to explain.');
+    } finally {
+      this.explaining.set(false);
+    }
   }
 }

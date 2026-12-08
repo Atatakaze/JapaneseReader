@@ -289,3 +289,12 @@ export interface PackProgressEvent {
   message: string;
   progress: number;
 }
+
+export interface ChatMessage {
+  id: number;
+  articleId: number;
+  role: 'user' | 'assistant';
+  content: string;
+  attachedSentence: string | null;
+  createdAt: string;
+}

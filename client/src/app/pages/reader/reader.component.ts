@@ -15,6 +15,7 @@ import type {
 } from '../../core/models';
 import { SavedWordsService } from '../../core/saved-words.service';
 import { SettingsService } from '../../core/settings.service';
+import { ChatPanelComponent } from './chat-panel.component';
 import { WordPopupComponent } from './word-popup.component';
 
 type FuriganaMode = 'all' | 'above-level' | 'none';
@@ -37,6 +38,7 @@ const LEVEL_RANK: Record<string, number> = {
     MatCardModule,
     MatChipsModule,
     MatProgressBarModule,
+    ChatPanelComponent,
     WordPopupComponent,
   ],
   template: `
@@ -71,8 +73,26 @@ const LEVEL_RANK: Record<string, number> = {
           >
             {{ art.isRead ? '✓ Read' : 'Mark as Read' }}
           </button>
+
+          <button
+            mat-flat-button
+            color="primary"
+            type="button"
+            (click)="chatOpen.set(!chatOpen())"
+          >
+            💬 {{ chatOpen() ? 'Hide Tutor' : 'Tutor Chat' }}
+          </button>
         }
       </div>
+
+      @if (selectedText()) {
+        <div class="selection-bar">
+          <span class="selection-preview">Selected: 「{{ selectedText() }}」</span>
+          <button mat-flat-button color="primary" type="button" (click)="explainSelectedSentence()">
+            💬 Explain this sentence
+          </button>
+        </div>
+      }
 
       @if (loading()) {
         <mat-progress-bar mode="indeterminate" />
@@ -127,6 +147,8 @@ const LEVEL_RANK: Record<string, number> = {
                 class="article-body"
                 [class.vertical-mode]="vertical()"
                 [style.font-size.px]="fontSize()"
+                (mouseup)="captureSelection()"
+                (touchend)="captureSelection()"
               >
                 @for (paragraph of paragraphs(); track $index) {
                   <p class="jp-paragraph">
@@ -156,8 +178,17 @@ const LEVEL_RANK: Record<string, number> = {
             </mat-card-content>
           </mat-card>
 
-          <!-- Side / sticky lookup panel -->
+          <!-- Side / sticky lookup & chat panel -->
           <aside class="lookup-column">
+            @if (chatOpen()) {
+              <app-chat-panel
+                [articleId]="art.id"
+                [attachedSentence]="attachedSentence()"
+                (closePanel)="chatOpen.set(false)"
+                (clearAttached)="attachedSentence.set(null)"
+              />
+            }
+
             @if (selectedToken(); as tok) {
               <app-word-popup
                 [token]="tok"
@@ -192,11 +223,11 @@ const LEVEL_RANK: Record<string, number> = {
               </mat-card>
             }
 
-            @if (!selectedToken() && !selectedGrammar()) {
+            @if (!selectedToken() && !selectedGrammar() && !chatOpen()) {
               <mat-card appearance="outlined">
                 <mat-card-content class="hint-box">
-                  Tap any word in the article for an instant offline dictionary lookup, or click an
-                  underlined grammar pattern to inspect its usage.
+                  Tap any word in the article for an instant offline dictionary lookup, click an
+                  underlined grammar pattern, or select any sentence to ask the Gemini Tutor.
                 </mat-card-content>
               </mat-card>
             }
@@ -216,6 +247,27 @@ const LEVEL_RANK: Record<string, number> = {
       align-items: center;
       gap: 10px;
       margin-bottom: 16px;
+    }
+
+    .selection-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 8px 14px;
+      margin-bottom: 14px;
+      border-radius: 8px;
+      background: #e8f0fe;
+      color: #174ea6;
+      font-size: 0.88rem;
+    }
+
+    .selection-preview {
+      max-width: 680px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .size-controls {
@@ -438,6 +490,9 @@ export class ReaderComponent implements OnInit {
   protected readonly wordLookup = signal<WordLookupResponse | null>(null);
   protected readonly lookupLoading = signal(false);
   protected readonly selectedGrammar = signal<ArticleGrammarMatch | null>(null);
+  protected readonly chatOpen = signal(false);
+  protected readonly selectedText = signal('');
+  protected readonly attachedSentence = signal<string | null>(null);
 
   protected readonly paragraphs = computed(() => {
     const art = this.article();
@@ -492,6 +547,19 @@ export class ReaderComponent implements OnInit {
 
   protected adjustFontSize(delta: number): void {
     this.fontSize.update((v) => Math.min(28, Math.max(16, v + delta)));
+  }
+
+  protected captureSelection(): void {
+    const sel = globalThis.getSelection?.()?.toString().trim() ?? '';
+    this.selectedText.set(sel.length >= 2 ? sel.slice(0, 300) : '');
+  }
+
+  protected explainSelectedSentence(): void {
+    const text = this.selectedText();
+    if (!text) return;
+    this.attachedSentence.set(text);
+    this.selectedText.set('');
+    this.chatOpen.set(true);
   }
 
   protected isPunctuation(tok: ArticleToken): boolean {

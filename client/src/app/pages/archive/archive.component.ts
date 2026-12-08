@@ -43,6 +43,28 @@ import { SavedWordsService } from '../../core/saved-words.service';
             <div class="top-bar">
               <div class="filters">
                 <mat-form-field appearance="outline" subscriptSizing="dynamic" class="filter-field">
+                  <mat-label>Source</mat-label>
+                  <mat-select [value]="filterSource()" (selectionChange)="onFilterSource($event.value)">
+                    <mat-option value="">All</mat-option>
+                    <mat-option value="yomimaru">Yomimaru</mat-option>
+                    <mat-option value="shinobi">Shinobi</mat-option>
+                    <mat-option value="nhk-easy">NHK Easy</mat-option>
+                    <mat-option value="gemini">Gemini AI</mat-option>
+                    <mat-option value="manual">Manual</mat-option>
+                  </mat-select>
+                </mat-form-field>
+
+                <mat-form-field appearance="outline" subscriptSizing="dynamic" class="filter-field">
+                  <mat-label>Category</mat-label>
+                  <mat-select [value]="filterCategory()" (selectionChange)="onFilterCategory($event.value)">
+                    <mat-option value="">All</mat-option>
+                    @for (cat of categories; track cat.id) {
+                      <mat-option [value]="cat.id">{{ cat.label }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+
+                <mat-form-field appearance="outline" subscriptSizing="dynamic" class="filter-field">
                   <mat-label>Level</mat-label>
                   <mat-select [value]="filterLevel()" (selectionChange)="onFilterLevel($event.value)">
                     <mat-option value="">All</mat-option>
@@ -376,6 +398,8 @@ export class ArchiveComponent implements OnInit {
   protected readonly categories = AVAILABLE_CATEGORIES;
 
   protected readonly articles = signal<ArticleSummary[]>([]);
+  protected readonly filterSource = signal('');
+  protected readonly filterCategory = signal('');
   protected readonly filterLevel = signal('');
   protected readonly filterRead = signal('');
 
@@ -395,10 +419,22 @@ export class ArchiveComponent implements OnInit {
     const isRead =
       this.filterRead() === 'true' ? true : this.filterRead() === 'false' ? false : undefined;
     const list = await this.articlesService.list({
+      source: this.filterSource() || undefined,
+      category: this.filterCategory() || undefined,
       level: this.filterLevel() || undefined,
       isRead,
     });
     this.articles.set(list);
+  }
+
+  protected async onFilterSource(val: string): Promise<void> {
+    this.filterSource.set(val);
+    await this.loadArticles();
+  }
+
+  protected async onFilterCategory(val: string): Promise<void> {
+    this.filterCategory.set(val);
+    await this.loadArticles();
   }
 
   protected async onFilterLevel(val: string): Promise<void> {

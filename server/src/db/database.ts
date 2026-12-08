@@ -5,12 +5,14 @@ import { migration001Initial, type Migration } from './migrations/001_initial.js
 import { migration002Grammar } from './migrations/002_grammar.js';
 import { migration003Articles } from './migrations/003_articles.js';
 import { migration004DailyPacks } from './migrations/004_daily_packs.js';
+import { migration005Chat } from './migrations/005_chat.js';
 
 const MIGRATIONS: Migration[] = [
   migration001Initial,
   migration002Grammar,
   migration003Articles,
   migration004DailyPacks,
+  migration005Chat,
 ];
 
 export function openDatabase(dbPath: string): DatabaseSync {
