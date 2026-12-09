@@ -119,6 +119,9 @@ import { GenerateDialogComponent } from './generate-dialog.component';
                     @if (art.isAiGenerated) {
                       <span class="pill ai">🤖 AI</span>
                     }
+                    @if (art.category === 'music' || art.source === 'yorushika' || art.source === 'lrclib') {
+                      <span class="pill song">🎵 Song</span>
+                    }
                     @if (art.isRead) {
                       <span class="pill read">✓ Read</span>
                     }
@@ -309,6 +312,11 @@ import { GenerateDialogComponent } from './generate-dialog.component';
       &.ai {
         background: #f3e8fd;
         color: #7627bb;
+      }
+
+      &.song {
+        background: #fce8e6;
+        color: #c5221f;
       }
 
       &.read {

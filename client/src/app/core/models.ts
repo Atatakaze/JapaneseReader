@@ -38,6 +38,7 @@ export interface PublicSettings {
   dailyPack: {
     realCount: number;
     llmCount: number;
+    songCount: number;
     vocabCount: number;
   };
   sources: {
@@ -45,6 +46,7 @@ export interface PublicSettings {
     shinobi: boolean;
     nhkEasy: boolean;
     customRss: CustomRssFeed[];
+    favoriteArtists: string[];
   };
   explanationLanguage: 'en';
   gemini: {
@@ -266,6 +268,7 @@ export interface PackEstimate {
   model: string;
   realCount: number;
   llmCount: number;
+  songCount: number;
   vocabCount: number;
   plannedGeminiCalls: number;
   estimatedInputTokens: number;

@@ -49,6 +49,8 @@ import { SavedWordsService } from '../../core/saved-words.service';
                     <mat-option value="yomimaru">Yomimaru</mat-option>
                     <mat-option value="shinobi">Shinobi</mat-option>
                     <mat-option value="nhk-easy">NHK Easy</mat-option>
+                    <mat-option value="yorushika">Yorushika</mat-option>
+                    <mat-option value="lrclib">LRCLIB (Songs)</mat-option>
                     <mat-option value="gemini">Gemini AI</mat-option>
                     <mat-option value="manual">Manual</mat-option>
                   </mat-select>

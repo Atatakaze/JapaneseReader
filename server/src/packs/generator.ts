@@ -16,6 +16,7 @@ import {
 import { listSavedWords } from '../saved-words/service.js';
 import type { AppSettings } from '../settings/schema.js';
 import { getEffectiveApiKey } from '../settings/service.js';
+import { fetchRandomFavoriteSongs } from '../sources/lyrics.js';
 import { fetchRealArticles } from '../sources/registry.js';
 import type { FetchLike } from '../sources/types.js';
 import { getUsageSummary, usdToTwd } from '../usage/service.js';
@@ -45,6 +46,7 @@ export interface PackEstimate {
   model: string;
   realCount: number;
   llmCount: number;
+  songCount: number;
   vocabCount: number;
   plannedGeminiCalls: number;
   estimatedInputTokens: number;
@@ -86,10 +88,11 @@ export function estimatePackGeneration(
   appDb: DatabaseSync,
   settings: AppSettings,
   geminiApiKeyEnv: string,
-  overrides?: { realCount?: number; llmCount?: number },
+  overrides?: { realCount?: number; llmCount?: number; songCount?: number },
 ): PackEstimate {
   const realCount = overrides?.realCount ?? settings.dailyPack.realCount;
   const llmCount = overrides?.llmCount ?? settings.dailyPack.llmCount;
+  const songCount = overrides?.songCount ?? settings.dailyPack.songCount;
   const vocabCount = settings.dailyPack.vocabCount;
 
   // Each LLM article ~ 900 input + 1400 output tokens
@@ -118,6 +121,7 @@ export function estimatePackGeneration(
     model: settings.gemini.model,
     realCount,
     llmCount,
+    songCount,
     vocabCount,
     plannedGeminiCalls,
     estimatedInputTokens,
@@ -309,6 +313,7 @@ export async function generateDailyPack(
 
   const realTarget = mode === 'add-one' ? 0 : settings.dailyPack.realCount;
   const llmTarget = mode === 'add-one' ? 1 : settings.dailyPack.llmCount;
+  const songTarget = mode === 'add-one' ? 0 : settings.dailyPack.songCount;
 
   const existingPack = mode === 'add-one' ? getPackByDate(appDb, packDate) : null;
   const collectedArticles: ArticleDetail[] = [];
@@ -350,7 +355,32 @@ export async function generateDailyPack(
       step: 'real',
       status: realResult.warnings.length > 0 ? 'warning' : 'done',
       message: `Fetched ${realResult.articles.length} real article(s).`,
-      progress: 35,
+      progress: 30,
+    });
+  }
+
+  // Step 1b: Fetch random Japanese song lyrics from favorite artists (0 Gemini cost)
+  if (songTarget > 0) {
+    emit({
+      step: 'songs',
+      status: 'running',
+      message: `Picking ${songTarget} song(s) from favorite artists...`,
+      progress: 34,
+    });
+    const songResult = await fetchRandomFavoriteSongs(appDb, dictDb, settings, {
+      count: songTarget,
+      fetchImpl: options.fetchImpl,
+      politeDelayMs: options.fetchImpl ? 0 : 300,
+      onStep: (message) =>
+        emit({ step: 'songs', status: 'running', message, progress: 37 }),
+    });
+    collectedArticles.push(...songResult.articles);
+    warnings.push(...songResult.warnings);
+    emit({
+      step: 'songs',
+      status: songResult.warnings.length > 0 ? 'warning' : 'done',
+      message: `Added ${songResult.articles.length} song(s).`,
+      progress: 40,
     });
   }
 

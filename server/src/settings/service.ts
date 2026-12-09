@@ -67,6 +67,8 @@ export function getSettings(db: DatabaseSync): AppSettings {
         ...DEFAULT_SETTINGS.sources,
         ...parsed.sources,
         customRss: parsed.sources?.customRss ?? [...DEFAULT_SETTINGS.sources.customRss],
+        favoriteArtists:
+          parsed.sources?.favoriteArtists ?? [...DEFAULT_SETTINGS.sources.favoriteArtists],
       },
       explanationLanguage: parsed.explanationLanguage ?? DEFAULT_SETTINGS.explanationLanguage,
       gemini: {
@@ -130,6 +132,7 @@ export function updateSettings(
       ...current.sources,
       ...patch.sources,
       customRss: patch.sources?.customRss ?? current.sources.customRss,
+      favoriteArtists: patch.sources?.favoriteArtists ?? current.sources.favoriteArtists,
     },
     explanationLanguage: patch.explanationLanguage ?? current.explanationLanguage,
     gemini: {

@@ -44,8 +44,10 @@ describe('Settings & NT$ usage summary', () => {
     expect(res.body.dailyPack).toEqual({
       realCount: 2,
       llmCount: 2,
+      songCount: 1,
       vocabCount: 10,
     });
+    expect(res.body.sources.favoriteArtists).toEqual(['ヨルシカ']);
     expect(res.body.gemini.model).toBe('gemini-3.8-flash');
     expect(res.body.gemini.usdToTwd).toBe(32);
     expect(res.body.gemini.startingCreditTwd).toBe(320);
@@ -65,7 +67,7 @@ describe('Settings & NT$ usage summary', () => {
       .send({
         level: 'N2',
         categories: ['news', 'science'],
-        dailyPack: { realCount: 3, llmCount: 1, vocabCount: 15 },
+        dailyPack: { realCount: 3, llmCount: 1, songCount: 2, vocabCount: 15 },
         sources: {
           yomimaru: true,
           shinobi: false,
@@ -79,6 +81,7 @@ describe('Settings & NT$ usage summary', () => {
               enabled: true,
             },
           ],
+          favoriteArtists: ['ヨルシカ', 'YOASOBI'],
         },
         gemini: {
           apiKey: 'AIzaSySavedKeySecret1234',

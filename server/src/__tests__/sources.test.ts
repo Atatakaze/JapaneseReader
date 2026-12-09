@@ -1,6 +1,11 @@
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp, type AppInstance } from '../app.js';
+import {
+  fetchLrclibSongsForArtist,
+  fetchYorushikaSong,
+  fetchYorushikaSongUrls,
+} from '../sources/lyrics.js';
 import { nhkEasyImporter } from '../sources/nhk-easy.js';
 import { createRssImporter } from '../sources/rss.js';
 import { shinobiImporter } from '../sources/shinobi.js';
@@ -71,6 +76,40 @@ const FIXTURES: Record<string, { status?: number; body: string }> = {
           <description><![CDATA[<p>最近、新しいAI技術が急速に発展しています。多くの企業が日々の業務にAIを取り入れており、働き方も大きく変わりつつあります。これからも新しいサービスが増えていくと考えられています。</p>]]></description>
         </item>
       </channel></rss>`,
+  },
+  'https://yorushika.com/lyrics/': {
+    body: `<html><body>
+      <a href="/lyrics/detail/54/">又三郎</a>
+      <a href="/lyrics/detail/54/?lang=ja">又三郎</a>
+    </body></html>`,
+  },
+  'https://yorushika.com/lyrics/detail/54/?lang=ja': {
+    body: `<html><body><div class="detail--wrap">
+      <h2>又三郎</h2>
+      <div class="lyrics--body">
+        水溜りに足を突っ込んで<br />
+        貴方は大きなあくびをする<br /><br />
+        風を待っていたんだ
+      </div>
+    </div></body></html>`,
+  },
+  'https://lrclib.net/api/search?q=YOASOBI': {
+    body: JSON.stringify([
+      {
+        id: 1001,
+        trackName: '夜に駆ける',
+        artistName: 'YOASOBI',
+        instrumental: false,
+        plainLyrics: '沈むように溶けてゆくように\n二人だけの空が広がる夜に',
+      },
+      {
+        id: 1002,
+        trackName: 'Instrumental Track',
+        artistName: 'YOASOBI',
+        instrumental: true,
+        plainLyrics: null,
+      },
+    ]),
   },
 };
 
@@ -197,5 +236,24 @@ describe('Real article source importers (offline fixtures)', () => {
       .send({ count: 2 });
     expect(imp2.status).toBe(200);
     expect(imp2.body.imported).toHaveLength(0);
+  });
+
+  it('fetches Yorushika official lyrics and LRCLIB Japanese lyrics from fixtures', async () => {
+    const fetchImpl = makeMockFetch();
+
+    const urls = await fetchYorushikaSongUrls(fetchImpl);
+    expect(urls).toEqual(['https://yorushika.com/lyrics/detail/54/?lang=ja']);
+
+    const ySong = await fetchYorushikaSong(urls[0], 'N3', fetchImpl);
+    expect(ySong.title).toBe('又三郎 — ヨルシカ');
+    expect(ySong.source).toBe('yorushika');
+    expect(ySong.category).toBe('music');
+    expect(ySong.body).toContain('水溜りに足を突っ込んで');
+    expect(ySong.body).toContain('風を待っていたんだ');
+
+    const lrclibSongs = await fetchLrclibSongsForArtist('YOASOBI', 'N3', fetchImpl);
+    expect(lrclibSongs).toHaveLength(1);
+    expect(lrclibSongs[0].title).toBe('夜に駆ける — YOASOBI');
+    expect(lrclibSongs[0].source).toBe('lrclib');
   });
 });

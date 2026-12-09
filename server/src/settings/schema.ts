@@ -32,6 +32,7 @@ export const ModelPriceSchema = z.object({
 export const DailyPackSettingsSchema = z.object({
   realCount: z.number().int().min(0).max(10),
   llmCount: z.number().int().min(0).max(10),
+  songCount: z.number().int().min(0).max(5),
   vocabCount: z.number().int().min(0).max(50),
 });
 
@@ -40,6 +41,7 @@ export const SourcesSettingsSchema = z.object({
   shinobi: z.boolean(),
   nhkEasy: z.boolean(),
   customRss: z.array(CustomRssFeedSchema).max(50),
+  favoriteArtists: z.array(z.string().trim().min(1).max(80)).max(30),
 });
 
 export const GeminiSettingsSchema = z.object({
@@ -95,6 +97,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   dailyPack: {
     realCount: 2,
     llmCount: 2,
+    songCount: 1,
     vocabCount: 10,
   },
   sources: {
@@ -102,6 +105,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     shinobi: true,
     nhkEasy: false,
     customRss: [],
+    favoriteArtists: ['ヨルシカ'],
   },
   explanationLanguage: 'en',
   gemini: {

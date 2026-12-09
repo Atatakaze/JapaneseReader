@@ -22,8 +22,11 @@ export interface GenerateDialogData {
       <div class="plan-box">
         <div><strong>Model:</strong> {{ data.estimate.model }}</div>
         <div>
-          <strong>Planned articles:</strong>
+          <strong>Planned content:</strong>
           {{ data.estimate.realCount }} real + {{ data.estimate.llmCount }} AI-generated
+          @if (data.estimate.songCount > 0) {
+            + {{ data.estimate.songCount }} song(s)
+          }
         </div>
         @if (data.mode === 'replace') {
           <div>

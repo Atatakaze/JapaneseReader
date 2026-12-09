@@ -45,7 +45,7 @@ export function createPacksRouter(
       appDb,
       settings,
       config.geminiApiKeyEnv,
-      mode === 'add-one' ? { realCount: 0, llmCount: 1 } : undefined,
+      mode === 'add-one' ? { realCount: 0, llmCount: 1, songCount: 0 } : undefined,
     );
     res.json(estimate);
   });

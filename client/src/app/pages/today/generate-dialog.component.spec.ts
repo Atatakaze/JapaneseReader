@@ -9,6 +9,7 @@ describe('GenerateDialogComponent', () => {
       model: 'gemini-3.8-flash',
       realCount: 2,
       llmCount: 2,
+      songCount: 1,
       vocabCount: 10,
       plannedGeminiCalls: 6,
       estimatedInputTokens: 6600,

@@ -108,6 +108,10 @@ interface SourceHealthEntry {
                     <input matInput type="number" min="0" max="10" [(ngModel)]="llmCount" />
                   </mat-form-field>
                   <mat-form-field appearance="outline">
+                    <mat-label>Songs (lyrics)</mat-label>
+                    <input matInput type="number" min="0" max="5" [(ngModel)]="songCount" />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
                     <mat-label>Vocabulary</mat-label>
                     <input matInput type="number" min="0" max="50" [(ngModel)]="vocabCount" />
                   </mat-form-field>
@@ -220,6 +224,44 @@ interface SourceHealthEntry {
                     </mat-select>
                   </mat-form-field>
                   <button mat-stroked-button type="button" (click)="addRssFeed()">Add Feed</button>
+                </div>
+              </div>
+
+              <mat-divider />
+
+              <div>
+                <div class="field-label">Favorite Artists (for Song Lyrics)</div>
+                <p class="muted-note">
+                  When generating a pack, a random un-studied song is picked from these artists
+                  (using yorushika.com for ヨルシカ, and LRCLIB for other artists).
+                </p>
+
+                <div class="artist-chips">
+                  @for (artist of favoriteArtists(); track artist) {
+                    <span class="artist-chip">
+                      🎵 {{ artist }}
+                      <button
+                        type="button"
+                        class="chip-remove"
+                        (click)="removeArtist(artist)"
+                        aria-label="Remove artist"
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  }
+                </div>
+
+                <div class="add-artist-row">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Artist name</mat-label>
+                    <input
+                      matInput
+                      [(ngModel)]="newArtistName"
+                      placeholder="e.g. ヨルシカ, YOASOBI, 米津玄師"
+                    />
+                  </mat-form-field>
+                  <button mat-stroked-button type="button" (click)="addArtist()">Add Artist</button>
                 </div>
               </div>
             </mat-card-content>
@@ -506,6 +548,41 @@ interface SourceHealthEntry {
       align-items: center;
     }
 
+    .artist-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 10px 0;
+    }
+
+    .artist-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: #eef4fe;
+      color: #174ea6;
+      font-size: 0.88rem;
+      font-weight: 500;
+    }
+
+    .chip-remove {
+      border: none;
+      background: transparent;
+      color: #174ea6;
+      cursor: pointer;
+      font-size: 0.85rem;
+      padding: 0 2px;
+    }
+
+    .add-artist-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
     .api-status-row {
       display: flex;
       align-items: center;
@@ -562,12 +639,15 @@ export class SettingsComponent implements OnInit {
   protected readonly categories = signal<string[]>([]);
   protected realCount = 2;
   protected llmCount = 2;
+  protected songCount = 1;
   protected vocabCount = 10;
 
   protected yomimaru = true;
   protected shinobi = true;
   protected nhkEasy = false;
   protected readonly customRss = signal<CustomRssFeed[]>([]);
+  protected readonly favoriteArtists = signal<string[]>(['ヨルシカ']);
+  protected newArtistName = '';
   protected newRssName = '';
   protected newRssUrl = '';
   protected newRssCategory = 'tech';
@@ -618,12 +698,14 @@ export class SettingsComponent implements OnInit {
     this.categories.set([...s.categories]);
     this.realCount = s.dailyPack.realCount;
     this.llmCount = s.dailyPack.llmCount;
+    this.songCount = s.dailyPack.songCount;
     this.vocabCount = s.dailyPack.vocabCount;
 
     this.yomimaru = s.sources.yomimaru;
     this.shinobi = s.sources.shinobi;
     this.nhkEasy = s.sources.nhkEasy;
     this.customRss.set(s.sources.customRss.map((f) => ({ ...f })));
+    this.favoriteArtists.set([...s.sources.favoriteArtists]);
 
     this.geminiModel = s.gemini.model;
     this.usdToTwd = s.gemini.usdToTwd;
@@ -654,6 +736,19 @@ export class SettingsComponent implements OnInit {
 
   protected removeRssFeed(id: string): void {
     this.customRss.update((list) => list.filter((f) => f.id !== id));
+  }
+
+  protected addArtist(): void {
+    const name = this.newArtistName.trim();
+    if (!name) return;
+    if (!this.favoriteArtists().includes(name)) {
+      this.favoriteArtists.update((list) => [...list, name]);
+    }
+    this.newArtistName = '';
+  }
+
+  protected removeArtist(artist: string): void {
+    this.favoriteArtists.update((list) => list.filter((a) => a !== artist));
   }
 
   protected addRssFeed(): void {
@@ -746,6 +841,7 @@ export class SettingsComponent implements OnInit {
         dailyPack: {
           realCount: Number(this.realCount),
           llmCount: Number(this.llmCount),
+          songCount: Number(this.songCount),
           vocabCount: Number(this.vocabCount),
         },
         sources: {
@@ -753,6 +849,7 @@ export class SettingsComponent implements OnInit {
           shinobi: this.shinobi,
           nhkEasy: this.nhkEasy,
           customRss: this.customRss(),
+          favoriteArtists: this.favoriteArtists(),
         },
         gemini: geminiPatch,
       });

@@ -18,6 +18,18 @@ const MOCK_SHINOBI_FETCH: FetchLike = async (input) => {
       { status: 200 },
     );
   }
+  if (url === 'https://yorushika.com/lyrics/') {
+    return new Response(
+      `<html><body><a href="/lyrics/detail/54/">又三郎</a></body></html>`,
+      { status: 200 },
+    );
+  }
+  if (url === 'https://yorushika.com/lyrics/detail/54/?lang=ja') {
+    return new Response(
+      `<html><body><div class="detail--wrap"><h2>又三郎</h2><div class="lyrics--body">風を待っていたんだ<br />青嵐が吹く</div></div></body></html>`,
+      { status: 200 },
+    );
+  }
   return new Response('Not Found', { status: 404 });
 };
 
@@ -84,13 +96,19 @@ describe('Gemini wrapper, NT$ budget gate & Daily Pack generation', () => {
 
     const { app, cookies } = await bootAuthed({ geminiTransport: mockTransport });
 
-    // Configure 1 real (Shinobi only) + 1 LLM article
+    // Configure 1 real (Shinobi) + 1 LLM article + 1 favorite artist song (ヨルシカ)
     await request(app)
       .patch('/api/settings')
       .set('Cookie', cookies)
       .send({
-        dailyPack: { realCount: 1, llmCount: 1, vocabCount: 5 },
-        sources: { yomimaru: false, shinobi: true, nhkEasy: false, customRss: [] },
+        dailyPack: { realCount: 1, llmCount: 1, songCount: 1, vocabCount: 5 },
+        sources: {
+          yomimaru: false,
+          shinobi: true,
+          nhkEasy: false,
+          customRss: [],
+          favoriteArtists: ['ヨルシカ'],
+        },
       });
 
     // Estimate makes zero Gemini calls
@@ -107,9 +125,10 @@ describe('Gemini wrapper, NT$ budget gate & Daily Pack generation', () => {
       .set('Cookie', cookies)
       .send({ mode: 'replace', packDate: '2026-12-08' });
     expect(genRes.status).toBe(200);
-    expect(genRes.body.pack.articles).toHaveLength(2);
+    expect(genRes.body.pack.articles).toHaveLength(3);
     expect(genRes.body.pack.articles.some((a: { source: string }) => a.source === 'shinobi')).toBe(true);
     expect(genRes.body.pack.articles.some((a: { source: string }) => a.source === 'gemini')).toBe(true);
+    expect(genRes.body.pack.articles.some((a: { source: string }) => a.source === 'yorushika')).toBe(true);
     expect(genRes.body.pack.vocab.length).toBeGreaterThan(0);
     expect(geminiCalls).toBe(1);
 
@@ -125,7 +144,7 @@ describe('Gemini wrapper, NT$ budget gate & Daily Pack generation', () => {
       .query({ date: '2026-12-08' })
       .set('Cookie', cookies);
     expect(todayRes.status).toBe(200);
-    expect(todayRes.body.pack.articles).toHaveLength(2);
+    expect(todayRes.body.pack.articles).toHaveLength(3);
 
     // Add-one appends another AI article
     const addRes = await request(app)
@@ -133,7 +152,7 @@ describe('Gemini wrapper, NT$ budget gate & Daily Pack generation', () => {
       .set('Cookie', cookies)
       .send({ mode: 'add-one', packDate: '2026-12-08' });
     expect(addRes.status).toBe(200);
-    expect(addRes.body.pack.articles).toHaveLength(3);
+    expect(addRes.body.pack.articles).toHaveLength(4);
     expect(geminiCalls).toBe(2);
   });
 
@@ -151,7 +170,7 @@ describe('Gemini wrapper, NT$ budget gate & Daily Pack generation', () => {
       .patch('/api/settings')
       .set('Cookie', cookies)
       .send({
-        dailyPack: { realCount: 0, llmCount: 1, vocabCount: 5 },
+        dailyPack: { realCount: 0, llmCount: 1, songCount: 0, vocabCount: 5 },
         gemini: { monthlyBudgetTwd: 10, usdToTwd: 32 },
       });
 
@@ -199,7 +218,7 @@ describe('Gemini wrapper, NT$ budget gate & Daily Pack generation', () => {
     await request(app)
       .patch('/api/settings')
       .set('Cookie', cookies)
-      .send({ dailyPack: { realCount: 0, llmCount: 1, vocabCount: 5 } });
+      .send({ dailyPack: { realCount: 0, llmCount: 1, songCount: 0, vocabCount: 5 } });
 
     const genRes = await request(app)
       .post('/api/packs/generate')
