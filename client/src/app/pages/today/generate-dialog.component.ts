@@ -28,8 +28,7 @@ export interface GenerateDialogData {
         @if (data.mode === 'replace') {
           <div>
             <strong>Study items:</strong>
-            {{ data.estimate.vocabCount }} vocabulary + {{ data.estimate.grammarCount }} grammar
-            points
+            {{ data.estimate.vocabCount }} vocabulary words
           </div>
         }
       </div>

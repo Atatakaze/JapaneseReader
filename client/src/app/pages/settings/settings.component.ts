@@ -111,10 +111,6 @@ interface SourceHealthEntry {
                     <mat-label>Vocabulary</mat-label>
                     <input matInput type="number" min="0" max="50" [(ngModel)]="vocabCount" />
                   </mat-form-field>
-                  <mat-form-field appearance="outline">
-                    <mat-label>Grammar</mat-label>
-                    <input matInput type="number" min="0" max="20" [(ngModel)]="grammarCount" />
-                  </mat-form-field>
                 </div>
               </div>
             </mat-card-content>
@@ -567,7 +563,6 @@ export class SettingsComponent implements OnInit {
   protected realCount = 2;
   protected llmCount = 2;
   protected vocabCount = 10;
-  protected grammarCount = 3;
 
   protected yomimaru = true;
   protected shinobi = true;
@@ -624,7 +619,6 @@ export class SettingsComponent implements OnInit {
     this.realCount = s.dailyPack.realCount;
     this.llmCount = s.dailyPack.llmCount;
     this.vocabCount = s.dailyPack.vocabCount;
-    this.grammarCount = s.dailyPack.grammarCount;
 
     this.yomimaru = s.sources.yomimaru;
     this.shinobi = s.sources.shinobi;
@@ -753,7 +747,6 @@ export class SettingsComponent implements OnInit {
           realCount: Number(this.realCount),
           llmCount: Number(this.llmCount),
           vocabCount: Number(this.vocabCount),
-          grammarCount: Number(this.grammarCount),
         },
         sources: {
           yomimaru: this.yomimaru,

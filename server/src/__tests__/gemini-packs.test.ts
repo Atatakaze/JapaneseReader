@@ -89,7 +89,7 @@ describe('Gemini wrapper, NT$ budget gate & Daily Pack generation', () => {
       .patch('/api/settings')
       .set('Cookie', cookies)
       .send({
-        dailyPack: { realCount: 1, llmCount: 1, vocabCount: 5, grammarCount: 3 },
+        dailyPack: { realCount: 1, llmCount: 1, vocabCount: 5 },
         sources: { yomimaru: false, shinobi: true, nhkEasy: false, customRss: [] },
       });
 
@@ -111,7 +111,6 @@ describe('Gemini wrapper, NT$ budget gate & Daily Pack generation', () => {
     expect(genRes.body.pack.articles.some((a: { source: string }) => a.source === 'shinobi')).toBe(true);
     expect(genRes.body.pack.articles.some((a: { source: string }) => a.source === 'gemini')).toBe(true);
     expect(genRes.body.pack.vocab.length).toBeGreaterThan(0);
-    expect(genRes.body.pack.grammar).toHaveLength(3);
     expect(geminiCalls).toBe(1);
 
     // Usage summary reflects the logged call in NT$
@@ -152,7 +151,7 @@ describe('Gemini wrapper, NT$ budget gate & Daily Pack generation', () => {
       .patch('/api/settings')
       .set('Cookie', cookies)
       .send({
-        dailyPack: { realCount: 0, llmCount: 1, vocabCount: 5, grammarCount: 3 },
+        dailyPack: { realCount: 0, llmCount: 1, vocabCount: 5 },
         gemini: { monthlyBudgetTwd: 10, usdToTwd: 32 },
       });
 
@@ -200,7 +199,7 @@ describe('Gemini wrapper, NT$ budget gate & Daily Pack generation', () => {
     await request(app)
       .patch('/api/settings')
       .set('Cookie', cookies)
-      .send({ dailyPack: { realCount: 0, llmCount: 1, vocabCount: 5, grammarCount: 3 } });
+      .send({ dailyPack: { realCount: 0, llmCount: 1, vocabCount: 5 } });
 
     const genRes = await request(app)
       .post('/api/packs/generate')

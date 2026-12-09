@@ -10,7 +10,6 @@ describe('GenerateDialogComponent', () => {
       realCount: 2,
       llmCount: 2,
       vocabCount: 10,
-      grammarCount: 3,
       plannedGeminiCalls: 6,
       estimatedInputTokens: 6600,
       estimatedOutputTokens: 4200,

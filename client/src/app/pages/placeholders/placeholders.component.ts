@@ -22,8 +22,7 @@ import { formatNtd, formatTokens, UsageService } from '../../core/usage.service'
             <p>
               <strong>Target level:</strong> {{ s.level }} &middot;
               <strong>Pack mix:</strong> {{ s.dailyPack.realCount }} real +
-              {{ s.dailyPack.llmCount }} AI articles, {{ s.dailyPack.vocabCount }} vocab,
-              {{ s.dailyPack.grammarCount }} grammar
+              {{ s.dailyPack.llmCount }} AI articles, {{ s.dailyPack.vocabCount }} vocab
             </p>
           }
           @if (usage.summary(); as u) {

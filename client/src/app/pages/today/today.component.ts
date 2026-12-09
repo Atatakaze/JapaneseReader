@@ -162,35 +162,13 @@ import { GenerateDialogComponent } from './generate-dialog.component';
             </div>
           </section>
         }
-
-        <!-- Grammar of the day -->
-        @if (p.grammar.length > 0) {
-          <section class="section-block">
-            <h2>Grammar of the Day ({{ p.grammar.length }})</h2>
-            <div class="grammar-grid">
-              @for (g of p.grammar; track g.id) {
-                <mat-card appearance="outlined">
-                  <mat-card-content class="grammar-card">
-                    <div class="grammar-head">
-                      <strong>{{ g.pattern }}</strong>
-                      <span class="pill level">{{ g.level }}</span>
-                    </div>
-                    <div class="grammar-meaning">{{ g.meaning }}</div>
-                    <div class="grammar-form">{{ g.formation }}</div>
-                    <div class="grammar-ex">{{ g.exampleJp }}</div>
-                  </mat-card-content>
-                </mat-card>
-              }
-            </div>
-          </section>
-        }
       } @else if (!loading() && !generating()) {
         <mat-card appearance="outlined">
           <mat-card-content class="empty-state">
             <h2>No pack generated for today yet</h2>
             <p>
               Click <strong>Generate Today's Pack</strong> to preview token &amp; NT$ estimates and
-              prepare today's Japanese articles, vocabulary, and grammar.
+              prepare today's Japanese articles and vocabulary.
             </p>
             <button
               mat-flat-button
@@ -372,45 +350,6 @@ import { GenerateDialogComponent } from './generate-dialog.component';
     .vocab-meaning {
       font-size: 0.86rem;
       color: #3c4252;
-      margin-top: 2px;
-    }
-
-    .grammar-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-      gap: 12px;
-    }
-
-    .grammar-card {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      padding: 14px 16px !important;
-    }
-
-    .grammar-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 1.05rem;
-    }
-
-    .grammar-meaning {
-      font-size: 0.9rem;
-    }
-
-    .grammar-form {
-      font-size: 0.82rem;
-      color: var(--jr-muted);
-      background: #f6f8fc;
-      padding: 4px 8px;
-      border-radius: 4px;
-    }
-
-    .grammar-ex {
-      font-size: 0.88rem;
-      border-left: 3px solid var(--jr-accent);
-      padding-left: 8px;
       margin-top: 2px;
     }
 

@@ -33,7 +33,6 @@ export const DailyPackSettingsSchema = z.object({
   realCount: z.number().int().min(0).max(10),
   llmCount: z.number().int().min(0).max(10),
   vocabCount: z.number().int().min(0).max(50),
-  grammarCount: z.number().int().min(0).max(20),
 });
 
 export const SourcesSettingsSchema = z.object({
@@ -97,7 +96,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     realCount: 2,
     llmCount: 2,
     vocabCount: 10,
-    grammarCount: 3,
   },
   sources: {
     yomimaru: true,

@@ -45,7 +45,6 @@ describe('Settings & NT$ usage summary', () => {
       realCount: 2,
       llmCount: 2,
       vocabCount: 10,
-      grammarCount: 3,
     });
     expect(res.body.gemini.model).toBe('gemini-3.8-flash');
     expect(res.body.gemini.usdToTwd).toBe(32);
@@ -66,7 +65,7 @@ describe('Settings & NT$ usage summary', () => {
       .send({
         level: 'N2',
         categories: ['news', 'science'],
-        dailyPack: { realCount: 3, llmCount: 1, vocabCount: 15, grammarCount: 4 },
+        dailyPack: { realCount: 3, llmCount: 1, vocabCount: 15 },
         sources: {
           yomimaru: true,
           shinobi: false,

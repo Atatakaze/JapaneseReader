@@ -5,7 +5,7 @@ import {
   type ArticleDetail,
   type ArticleSummary,
 } from '../articles/service.js';
-import { searchGrammar, type GrammarPoint } from '../dict/grammar.js';
+import { searchGrammar } from '../dict/grammar.js';
 import { lookupWordByTerm } from '../dict/search.js';
 import {
   BudgetExceededError,
@@ -37,7 +37,6 @@ export interface DailyPackDetail {
   warnings: string[];
   articles: ArticleSummary[];
   vocab: PackVocabItem[];
-  grammar: GrammarPoint[];
   createdAt: string;
   updatedAt: string;
 }
@@ -47,7 +46,6 @@ export interface PackEstimate {
   realCount: number;
   llmCount: number;
   vocabCount: number;
-  grammarCount: number;
   plannedGeminiCalls: number;
   estimatedInputTokens: number;
   estimatedOutputTokens: number;
@@ -93,7 +91,6 @@ export function estimatePackGeneration(
   const realCount = overrides?.realCount ?? settings.dailyPack.realCount;
   const llmCount = overrides?.llmCount ?? settings.dailyPack.llmCount;
   const vocabCount = settings.dailyPack.vocabCount;
-  const grammarCount = settings.dailyPack.grammarCount;
 
   // Each LLM article ~ 900 input + 1400 output tokens
   // Each grammar-detection call ~ 1200 input + 350 output tokens
@@ -122,7 +119,6 @@ export function estimatePackGeneration(
     realCount,
     llmCount,
     vocabCount,
-    grammarCount,
     plannedGeminiCalls,
     estimatedInputTokens,
     estimatedOutputTokens,
@@ -200,7 +196,6 @@ export function getPackByDate(appDb: DatabaseSync, packDate: string): DailyPackD
       createdAt: a.created_at,
     })),
     vocab: JSON.parse(row.vocab_json) as PackVocabItem[],
-    grammar: JSON.parse(row.grammar_json) as GrammarPoint[],
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -290,48 +285,6 @@ function selectPackVocabulary(
         articleId: art.id,
         articleTitle: art.title,
       });
-    }
-  }
-
-  return picked.slice(0, limit);
-}
-
-function selectPackGrammar(
-  appDb: DatabaseSync,
-  articles: ArticleDetail[],
-  level: string,
-  limit: number,
-): GrammarPoint[] {
-  const picked: GrammarPoint[] = [];
-  const seen = new Set<string>();
-
-  for (const art of articles) {
-    for (const gm of art.grammar) {
-      if (picked.length >= limit) break;
-      if (seen.has(gm.grammarPointId)) continue;
-      seen.add(gm.grammarPointId);
-      picked.push({
-        id: gm.grammarPointId,
-        pattern: gm.pattern,
-        reading: gm.reading,
-        level: gm.level,
-        meaning: gm.meaning,
-        formation: gm.formation,
-        note: gm.note,
-        exampleJp: gm.sentence || gm.exampleJp,
-        exampleEn: gm.exampleEn,
-        detailedExplanation: null,
-      });
-    }
-  }
-
-  if (picked.length < limit) {
-    const levelPool = searchGrammar(appDb, '', level, 20);
-    for (const gp of levelPool) {
-      if (picked.length >= limit) break;
-      if (seen.has(gp.id)) continue;
-      seen.add(gp.id);
-      picked.push(gp);
     }
   }
 
@@ -488,11 +441,11 @@ export async function generateDailyPack(
     }
   }
 
-  // Step 3: Select vocabulary & grammar and save pack
+  // Step 3: Select vocabulary and save pack
   emit({
     step: 'assemble',
     status: 'running',
-    message: 'Selecting vocabulary and grammar points...',
+    message: 'Selecting vocabulary...',
     progress: 90,
   });
 
@@ -501,12 +454,6 @@ export async function generateDailyPack(
     dictDb,
     llmVocabHints,
     settings.dailyPack.vocabCount,
-  );
-  const grammar = selectPackGrammar(
-    appDb,
-    collectedArticles,
-    settings.level,
-    settings.dailyPack.grammarCount,
   );
 
   const nowIso = new Date().toISOString();
@@ -533,7 +480,7 @@ export async function generateDailyPack(
         status,
         JSON.stringify(warnings),
         JSON.stringify(vocab),
-        JSON.stringify(grammar),
+        '[]',
         nowIso,
         nowIso,
       );

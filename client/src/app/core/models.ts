@@ -39,7 +39,6 @@ export interface PublicSettings {
     realCount: number;
     llmCount: number;
     vocabCount: number;
-    grammarCount: number;
   };
   sources: {
     yomimaru: boolean;
@@ -259,7 +258,6 @@ export interface DailyPackDetail {
   warnings: string[];
   articles: ArticleSummary[];
   vocab: PackVocabItem[];
-  grammar: GrammarPoint[];
   createdAt: string;
   updatedAt: string;
 }
@@ -269,7 +267,6 @@ export interface PackEstimate {
   realCount: number;
   llmCount: number;
   vocabCount: number;
-  grammarCount: number;
   plannedGeminiCalls: number;
   estimatedInputTokens: number;
   estimatedOutputTokens: number;
