@@ -2,7 +2,6 @@ import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatCardModule } from '@angular/material/card';
-import { MatChipsModule } from '@angular/material/chips';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ArticlesService } from '../../core/articles.service';
@@ -19,6 +18,7 @@ import { ChatPanelComponent } from './chat-panel.component';
 import { WordPopupComponent } from './word-popup.component';
 
 type FuriganaMode = 'all' | 'above-level' | 'none';
+type PaperTheme = 'paper' | 'sepia' | 'night';
 
 const LEVEL_RANK: Record<string, number> = {
   N5: 1,
@@ -36,15 +36,15 @@ const LEVEL_RANK: Record<string, number> = {
     MatButtonModule,
     MatButtonToggleModule,
     MatCardModule,
-    MatChipsModule,
     MatProgressBarModule,
     ChatPanelComponent,
     WordPopupComponent,
   ],
   template: `
     <div class="jr-page reader-page">
+      <!-- Compact Book Controls Bar -->
       <div class="reader-toolbar">
-        <a mat-button routerLink="/archive">← Archive</a>
+        <a mat-button routerLink="/today">← Today</a>
 
         <mat-button-toggle-group
           [value]="furiganaMode()"
@@ -56,24 +56,25 @@ const LEVEL_RANK: Record<string, number> = {
           <mat-button-toggle value="none">Off</mat-button-toggle>
         </mat-button-toggle-group>
 
+        <mat-button-toggle-group
+          [value]="paperTheme()"
+          (change)="paperTheme.set($event.value)"
+          aria-label="Paper theme"
+        >
+          <mat-button-toggle value="paper">Paper</mat-button-toggle>
+          <mat-button-toggle value="sepia">Sepia</mat-button-toggle>
+          <mat-button-toggle value="night">Night</mat-button-toggle>
+        </mat-button-toggle-group>
+
         <div class="size-controls">
           <button mat-stroked-button type="button" (click)="adjustFontSize(-2)">A-</button>
           <button mat-stroked-button type="button" (click)="adjustFontSize(2)">A+</button>
           <button mat-stroked-button type="button" (click)="vertical.set(!vertical())">
-            {{ vertical() ? 'Horizontal' : 'Vertical' }}
+            {{ vertical() ? 'Horizontal' : '縦書き Vertical' }}
           </button>
         </div>
 
         @if (article(); as art) {
-          <button
-            mat-stroked-button
-            type="button"
-            [color]="art.isRead ? 'primary' : undefined"
-            (click)="toggleRead()"
-          >
-            {{ art.isRead ? '✓ Read' : 'Mark as Read' }}
-          </button>
-
           <button
             mat-flat-button
             color="primary"
@@ -101,152 +102,174 @@ const LEVEL_RANK: Record<string, number> = {
           <mat-card-content>{{ error() }}</mat-card-content>
         </mat-card>
       } @else if (article(); as art) {
-        <div class="reader-layout">
-          <mat-card appearance="outlined" class="article-card">
-            <mat-card-content class="article-content">
-              <header class="article-header">
-                <h1>{{ art.title }}</h1>
-                <div class="meta-row">
-                  <span class="pill level">≈{{ art.level }}</span>
-                  <span class="pill">{{ art.category }}</span>
-                  <span class="pill">{{ art.source }}</span>
-                  <span class="pill">{{ art.readingTimeMin }} min read</span>
-                  @if (art.isAiGenerated) {
-                    <span class="pill ai">🤖 AI</span>
-                  }
-                  @if (art.url) {
-                    <a
-                      class="orig-link"
-                      [href]="art.url"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      Original source ↗
-                    </a>
-                  }
-                </div>
-              </header>
-
-              @if (art.grammar.length > 0) {
-                <div class="grammar-strip">
-                  <span class="strip-label">Grammar in article:</span>
-                  @for (gm of art.grammar; track gm.id) {
-                    <button
-                      type="button"
-                      class="grammar-chip"
-                      [class.active]="selectedGrammar()?.id === gm.id"
-                      (click)="selectGrammar(gm)"
-                    >
-                      {{ gm.pattern }} <small>({{ gm.level }})</small>
-                    </button>
-                  }
-                </div>
-              }
-
-              <div
-                class="article-body"
-                [class.vertical-mode]="vertical()"
-                [style.font-size.px]="fontSize()"
-                (mouseup)="captureSelection()"
-                (touchend)="captureSelection()"
-              >
-                @for (paragraph of paragraphs(); track $index) {
-                  <p class="jp-paragraph">
-                    @for (tok of paragraph; track tok.id) {
-                      @if (isPunctuation(tok)) {
-                        <span class="tok-punct">{{ tok.surface }}</span>
-                      } @else {
-                        <span
-                          class="tok-word"
-                          [class.tok-selected]="selectedToken()?.id === tok.id"
-                          [class.tok-grammar]="grammarForToken(tok) !== null"
-                          (click)="onTokenClick(tok)"
-                        >
-                          @for (seg of tok.segments; track $index) {
-                            @if (seg.ruby && shouldShowRuby(tok)) {
-                              <ruby>{{ seg.text }}<rt>{{ seg.ruby }}</rt></ruby>
-                            } @else {
-                              <span>{{ seg.text }}</span>
-                            }
-                          }
-                        </span>
-                      }
-                    }
-                  </p>
+        <div class="reader-layout" [class.has-drawer]="hasSideDrawer()">
+          <!-- Physical Book Page -->
+          <article class="book-page" [class]="'book-page theme-' + paperTheme()">
+            <header class="book-header">
+              <div class="book-kicker">
+                <span>≈{{ art.level }}</span>
+                <span>&middot;</span>
+                <span>{{ art.category }}</span>
+                <span>&middot;</span>
+                <span>{{ art.readingTimeMin }} min read</span>
+                @if (art.isAiGenerated) {
+                  <span>&middot; 🤖 AI</span>
+                }
+                @if (art.category === 'music' || art.source === 'yorushika' || art.source === 'lrclib') {
+                  <span>&middot; 🎵 Lyrics</span>
                 }
               </div>
-            </mat-card-content>
-          </mat-card>
 
-          <!-- Side / sticky lookup & chat panel -->
-          <aside class="lookup-column">
-            @if (chatOpen()) {
-              <app-chat-panel
-                [articleId]="art.id"
-                [attachedSentence]="attachedSentence()"
-                (closePanel)="chatOpen.set(false)"
-                (clearAttached)="attachedSentence.set(null)"
-              />
+              <h1>{{ art.title }}</h1>
+
+              <div class="book-ornament" aria-hidden="true">❦</div>
+            </header>
+
+            @if (art.grammar.length > 0) {
+              <div class="grammar-strip">
+                <span class="strip-label">Grammar notes:</span>
+                @for (gm of art.grammar; track gm.id) {
+                  <button
+                    type="button"
+                    class="grammar-chip"
+                    [class.active]="selectedGrammar()?.id === gm.id"
+                    (click)="selectGrammar(gm)"
+                  >
+                    {{ gm.pattern }} <small>({{ gm.level }})</small>
+                  </button>
+                }
+              </div>
             }
 
-            @if (selectedToken(); as tok) {
-              <app-word-popup
-                [token]="tok"
-                [lookup]="wordLookup()"
-                [loading]="lookupLoading()"
-                [isSaved]="isCurrentWordSaved()"
-                (toggleSave)="toggleSaveCurrentWord()"
-                (closePopup)="selectedToken.set(null)"
-              />
-            }
+            <div
+              class="book-body"
+              [class.vertical-mode]="vertical()"
+              [class.lyrics-mode]="isSong(art)"
+              [style.font-size.px]="fontSize()"
+              (mouseup)="captureSelection()"
+              (touchend)="captureSelection()"
+            >
+              @for (paragraph of paragraphs(); track $index) {
+                <p
+                  class="jp-paragraph"
+                  [class.no-indent]="isSong(art) || startsWithQuote(paragraph)"
+                >
+                  @for (tok of paragraph; track tok.id) {
+                    @if (isPunctuation(tok)) {
+                      <span class="tok-punct">{{ tok.surface }}</span>
+                    } @else {
+                      <span
+                        class="tok-word"
+                        [class.tok-selected]="selectedToken()?.id === tok.id"
+                        [class.tok-grammar]="grammarForToken(tok) !== null"
+                        (click)="onTokenClick(tok)"
+                      >
+                        @for (seg of tok.segments; track $index) {
+                          @if (seg.ruby && shouldShowRuby(tok)) {
+                            <ruby>{{ seg.text }}<rt>{{ seg.ruby }}</rt></ruby>
+                          } @else {
+                            <span>{{ seg.text }}</span>
+                          }
+                        }
+                      </span>
+                    }
+                  }
+                </p>
+              }
+            </div>
 
-            @if (selectedGrammar(); as gm) {
-              <mat-card appearance="outlined" class="grammar-card">
-                <mat-card-content class="grammar-body">
-                  <div class="grammar-top">
-                    <div>
-                      <div class="grammar-pattern">{{ gm.pattern }}</div>
-                      <div class="grammar-reading">{{ gm.reading }} &middot; {{ gm.level }}</div>
+            <!-- Book Colophon / Footer -->
+            <footer class="book-colophon">
+              <div class="colophon-meta">
+                <span>Source: {{ art.source }}</span>
+                @if (art.url) {
+                  <a [href]="art.url" target="_blank" rel="noopener noreferrer">
+                    Original page ↗
+                  </a>
+                }
+              </div>
+
+              <button
+                mat-stroked-button
+                type="button"
+                [color]="art.isRead ? 'primary' : undefined"
+                (click)="toggleRead()"
+              >
+                {{ art.isRead ? '✓ Finished Reading' : 'Mark as Finished' }}
+              </button>
+            </footer>
+          </article>
+
+          <!-- Side / Sticky Lookup & Chat Drawer (only shown when active) -->
+          @if (hasSideDrawer()) {
+            <aside class="lookup-column">
+              @if (chatOpen()) {
+                <app-chat-panel
+                  [articleId]="art.id"
+                  [attachedSentence]="attachedSentence()"
+                  (closePanel)="chatOpen.set(false)"
+                  (clearAttached)="attachedSentence.set(null)"
+                />
+              }
+
+              @if (selectedToken(); as tok) {
+                <app-word-popup
+                  [token]="tok"
+                  [lookup]="wordLookup()"
+                  [loading]="lookupLoading()"
+                  [isSaved]="isCurrentWordSaved()"
+                  (toggleSave)="toggleSaveCurrentWord()"
+                  (closePopup)="selectedToken.set(null)"
+                />
+              }
+
+              @if (selectedGrammar(); as gm) {
+                <mat-card appearance="outlined" class="grammar-card">
+                  <mat-card-content class="grammar-body">
+                    <div class="grammar-top">
+                      <div>
+                        <div class="grammar-pattern">{{ gm.pattern }}</div>
+                        <div class="grammar-reading">{{ gm.reading }} &middot; {{ gm.level }}</div>
+                      </div>
+                      <button mat-button type="button" (click)="selectedGrammar.set(null)">
+                        ✕
+                      </button>
                     </div>
-                    <button mat-button type="button" (click)="selectedGrammar.set(null)">✕</button>
-                  </div>
 
-                  <div><strong>Meaning:</strong> {{ gm.meaning }}</div>
-                  <div class="formation-line"><strong>Formation:</strong> {{ gm.formation }}</div>
-                  <div>{{ gm.note }}</div>
+                    <div><strong>Meaning:</strong> {{ gm.meaning }}</div>
+                    <div class="formation-line"><strong>Formation:</strong> {{ gm.formation }}</div>
+                    <div>{{ gm.note }}</div>
 
-                  <div class="grammar-example">
-                    <div class="ex-label">In this article</div>
-                    <div>{{ gm.sentence }}</div>
-                  </div>
-                </mat-card-content>
-              </mat-card>
-            }
-
-            @if (!selectedToken() && !selectedGrammar() && !chatOpen()) {
-              <mat-card appearance="outlined">
-                <mat-card-content class="hint-box">
-                  Tap any word in the article for an instant offline dictionary lookup, click an
-                  underlined grammar pattern, or select any sentence to ask the Gemini Tutor.
-                </mat-card-content>
-              </mat-card>
-            }
-          </aside>
+                    <div class="grammar-example">
+                      <div class="ex-label">In this passage</div>
+                      <div>{{ gm.sentence }}</div>
+                    </div>
+                  </mat-card-content>
+                </mat-card>
+              }
+            </aside>
+          }
         </div>
       }
     </div>
   `,
   styles: `
     .reader-page {
-      max-width: 1200px;
+      max-width: 1180px;
     }
 
     .reader-toolbar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
+      justify-content: center;
       gap: 10px;
-      margin-bottom: 16px;
+      margin-bottom: 18px;
+    }
+
+    .size-controls {
+      display: flex;
+      gap: 6px;
     }
 
     .selection-bar {
@@ -255,151 +278,194 @@ const LEVEL_RANK: Record<string, number> = {
       justify-content: space-between;
       gap: 10px;
       flex-wrap: wrap;
+      max-width: 720px;
+      margin: 0 auto 14px;
       padding: 8px 14px;
-      margin-bottom: 14px;
-      border-radius: 8px;
-      background: #e8f0fe;
-      color: #174ea6;
+      border-radius: 10px;
+      background: var(--jr-accent-soft);
+      color: var(--jr-accent);
       font-size: 0.88rem;
     }
 
     .selection-preview {
-      max-width: 680px;
+      max-width: 480px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
 
-    .size-controls {
-      display: flex;
-      gap: 6px;
-    }
-
     .reader-layout {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) 340px;
-      gap: 18px;
-      align-items: start;
+      display: flex;
+      justify-content: center;
+      gap: 24px;
+      align-items: flex-start;
+
+      &.has-drawer {
+        display: grid;
+        grid-template-columns: minmax(0, 720px) 350px;
+        justify-content: center;
+      }
     }
 
-    @media (max-width: 920px) {
-      .reader-layout {
+    @media (max-width: 980px) {
+      .reader-layout.has-drawer {
         grid-template-columns: 1fr;
       }
     }
 
-    .article-content {
-      padding: 30px 32px !important;
+    /* Book Page Surface */
+    .book-page {
+      width: 100%;
+      max-width: 720px;
+      padding: 44px 52px 36px;
+      border-radius: 10px;
+      border: 1px solid #dfd7c8;
+      box-shadow:
+        0 1px 3px rgba(28, 27, 24, 0.05),
+        0 14px 36px rgba(28, 27, 24, 0.07),
+        inset 10px 0 18px -14px rgba(28, 27, 24, 0.14);
+      transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease;
+
+      &.theme-paper {
+        background: #fbf8f1;
+        color: #1e1d1a;
+        --book-muted: #70695f;
+        --book-border: #e4ddd0;
+        --book-hover: #eaeff6;
+      }
+
+      &.theme-sepia {
+        background: #f2e6cf;
+        color: #2c2317;
+        border-color: #dccbb0;
+        --book-muted: #77654d;
+        --book-border: #decfae;
+        --book-hover: #e5d6ba;
+      }
+
+      &.theme-night {
+        background: #1b1a18;
+        color: #e6dfd2;
+        border-color: #34312c;
+        --book-muted: #9e9689;
+        --book-border: #33302b;
+        --book-hover: #2c2f36;
+      }
     }
 
-    .article-header {
-      margin-bottom: 20px;
-      border-bottom: 1px solid var(--jr-border);
-      padding-bottom: 16px;
+    @media (max-width: 640px) {
+      .book-page {
+        padding: 26px 20px 24px;
+      }
+    }
+
+    .book-header {
+      text-align: center;
+      margin-bottom: 26px;
 
       h1 {
-        margin: 0 0 12px;
+        margin: 10px 0 12px;
         font-family: var(--jr-font-serif);
-        font-size: 1.7rem;
+        font-size: 1.75rem;
         font-weight: 600;
-        line-height: 1.45;
+        line-height: 1.5;
+        letter-spacing: 0.02em;
       }
     }
 
-    .meta-row {
+    .book-kicker {
       display: flex;
+      justify-content: center;
       flex-wrap: wrap;
-      align-items: center;
       gap: 8px;
+      font-size: 0.76rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--book-muted);
     }
 
-    .pill {
-      font-size: 0.78rem;
-      padding: 2px 9px;
-      border-radius: 999px;
-      background: #eef1f6;
-      color: #3c4252;
-
-      &.level {
-        background: #e8f0fe;
-        color: #174ea6;
-        font-weight: 600;
-      }
-
-      &.ai {
-        background: #f3e8fd;
-        color: #7627bb;
-      }
-    }
-
-    .orig-link {
-      font-size: 0.82rem;
-      color: var(--jr-accent);
-      text-decoration: none;
-
-      &:hover {
-        text-decoration: underline;
-      }
+    .book-ornament {
+      color: var(--book-muted);
+      font-size: 1rem;
+      opacity: 0.65;
     }
 
     .grammar-strip {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
+      justify-content: center;
       gap: 6px;
-      margin-bottom: 18px;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--book-border);
     }
 
     .strip-label {
-      font-size: 0.82rem;
-      color: var(--jr-muted);
-      font-weight: 600;
+      font-size: 0.78rem;
+      color: var(--book-muted);
+      letter-spacing: 0.04em;
     }
 
     .grammar-chip {
-      border: 1px solid #c5d9f8;
-      background: #f3f7ff;
-      color: #174ea6;
+      border: 1px solid var(--book-border);
+      background: transparent;
+      color: inherit;
       border-radius: 999px;
-      padding: 3px 10px;
+      padding: 2px 10px;
       font: inherit;
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       cursor: pointer;
 
       &.active,
       &:hover {
-        background: #dce7fa;
+        background: var(--book-hover);
       }
     }
 
-    .article-body {
+    .book-body {
+      font-family: var(--jr-font-serif);
       line-height: 2.35;
-      letter-spacing: 0.02em;
+      letter-spacing: 0.03em;
+      text-align: justify;
     }
 
-    .article-body.vertical-mode {
+    .book-body.lyrics-mode {
+      text-align: left;
+      line-height: 2.2;
+    }
+
+    .book-body.vertical-mode {
       writing-mode: vertical-rl;
+      text-align: start;
       max-height: 70vh;
       overflow-x: auto;
-      padding: 8px 4px;
+      padding: 8px 6px;
+      width: 100%;
     }
 
     .jp-paragraph {
-      margin: 0 0 1em;
+      margin: 0 0 1.05em;
+      text-indent: 1em;
+
+      &.no-indent {
+        text-indent: 0;
+      }
     }
 
     .tok-word {
       cursor: pointer;
       border-radius: 4px;
-      padding: 1px 1px;
+      padding: 1px 0;
       transition: background-color 120ms ease;
 
       &:hover {
-        background: var(--jr-accent-soft);
+        background: var(--book-hover);
       }
 
       &.tok-selected {
-        background: #dbe5f2;
+        background: var(--book-hover);
+        box-shadow: inset 0 -2px 0 var(--jr-accent);
       }
 
       &.tok-grammar {
@@ -408,9 +474,33 @@ const LEVEL_RANK: Record<string, number> = {
     }
 
     ruby rt {
-      font-size: 0.55em;
-      color: #5f6678;
+      font-family: var(--jr-font-sans);
+      font-size: 0.52em;
+      color: var(--book-muted);
       user-select: none;
+    }
+
+    .book-colophon {
+      margin-top: 32px;
+      padding-top: 18px;
+      border-top: 1px solid var(--book-border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 0.84rem;
+      color: var(--book-muted);
+    }
+
+    .colophon-meta {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+
+      a {
+        color: inherit;
+      }
     }
 
     .lookup-column {
@@ -465,12 +555,6 @@ const LEVEL_RANK: Record<string, number> = {
       font-weight: 600;
       margin-bottom: 3px;
     }
-
-    .hint-box {
-      color: var(--jr-muted);
-      font-size: 0.88rem;
-      padding: 16px !important;
-    }
   `,
 })
 export class ReaderComponent implements OnInit {
@@ -485,6 +569,7 @@ export class ReaderComponent implements OnInit {
   protected readonly error = signal<string | null>(null);
 
   protected readonly furiganaMode = signal<FuriganaMode>('all');
+  protected readonly paperTheme = signal<PaperTheme>('paper');
   protected readonly fontSize = signal(20);
   protected readonly vertical = signal(false);
 
@@ -495,6 +580,13 @@ export class ReaderComponent implements OnInit {
   protected readonly chatOpen = signal(false);
   protected readonly selectedText = signal('');
   protected readonly attachedSentence = signal<string | null>(null);
+
+  protected readonly hasSideDrawer = computed(
+    () =>
+      this.chatOpen() ||
+      this.selectedToken() !== null ||
+      this.selectedGrammar() !== null,
+  );
 
   protected readonly paragraphs = computed(() => {
     const art = this.article();
@@ -564,6 +656,19 @@ export class ReaderComponent implements OnInit {
     this.chatOpen.set(true);
   }
 
+  protected isSong(art: ArticleDetail): boolean {
+    return (
+      art.category === 'music' ||
+      art.source === 'yorushika' ||
+      art.source === 'lrclib'
+    );
+  }
+
+  protected startsWithQuote(paragraph: ArticleToken[]): boolean {
+    const first = paragraph[0]?.surface ?? '';
+    return first.startsWith('「') || first.startsWith('『');
+  }
+
   protected isPunctuation(tok: ArticleToken): boolean {
     return tok.pos === '記号' || !tok.surface.trim();
   }
@@ -572,7 +677,6 @@ export class ReaderComponent implements OnInit {
     const mode = this.furiganaMode();
     if (mode === 'none') return false;
     if (mode === 'all') return true;
-    // "above-level": show furigana when token has no known easier level or its level > user level
     const userLevel = this.settingsService.settings()?.level ?? 'N3';
     const userRank = LEVEL_RANK[userLevel] ?? 3;
     if (!tok.jlptLevel) return true;

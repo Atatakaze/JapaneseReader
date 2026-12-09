@@ -33,7 +33,8 @@ import { formatNtd, formatTokens, UsageService } from '../core/usage.service';
       <mat-sidenav
         #drawer
         [mode]="isHandset() ? 'over' : 'side'"
-        [opened]="!isHandset()"
+        [opened]="sidebarOpen()"
+        (openedChange)="sidebarOpen.set($event)"
         class="shell-sidenav"
       >
         <div class="brand-block">
@@ -79,11 +80,15 @@ import { formatNtd, formatTokens, UsageService } from '../core/usage.service';
 
       <mat-sidenav-content class="shell-content">
         <mat-toolbar class="shell-toolbar">
-          @if (isHandset()) {
-            <button mat-button type="button" (click)="drawer.toggle()" aria-label="Toggle menu">
-              ☰
-            </button>
-          }
+          <button
+            mat-button
+            type="button"
+            (click)="drawer.toggle()"
+            aria-label="Toggle menu"
+            class="menu-toggle"
+          >
+            ☰
+          </button>
 
           <span class="toolbar-title">Japanese Reader</span>
           <span class="spacer"></span>
@@ -129,9 +134,14 @@ import { formatNtd, formatTokens, UsageService } from '../core/usage.service';
     }
 
     .shell-sidenav {
-      width: 232px;
+      width: 214px;
       border-right: 1px solid var(--jr-border);
       background: var(--jr-surface);
+    }
+
+    .menu-toggle {
+      min-width: 36px;
+      padding: 0 8px;
     }
 
     .brand-block {
@@ -224,6 +234,9 @@ export class ShellComponent implements OnInit {
 
   protected readonly jlptLevels = JLPT_LEVELS;
   protected readonly levelUpdating = signal(false);
+  protected readonly sidebarOpen = signal(
+    !this.breakpointObserver.isMatched(Breakpoints.Handset),
+  );
 
   protected readonly isHandset = toSignal(
     this.breakpointObserver.observe([Breakpoints.Handset]).pipe(map((r) => r.matches)),

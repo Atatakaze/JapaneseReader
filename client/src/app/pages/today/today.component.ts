@@ -105,11 +105,12 @@ import { GenerateDialogComponent } from './generate-dialog.component';
 
         <!-- Articles -->
         <section class="section-block">
-          <h2>Articles ({{ p.articles.length }})</h2>
+          <h2>Table of Contents ({{ p.articles.length }})</h2>
           <div class="articles-grid">
-            @for (art of p.articles; track art.id) {
+            @for (art of p.articles; track art.id; let idx = $index) {
               <mat-card appearance="outlined" class="article-card">
                 <mat-card-content class="article-card-body">
+                  <div class="chapter-num">Chapter {{ idx + 1 < 10 ? '0' + (idx + 1) : idx + 1 }}</div>
                   <a [routerLink]="['/read', art.id]" class="art-title">{{ art.title }}</a>
                   <div class="pills">
                     <span class="pill level">≈{{ art.level }}</span>
@@ -295,6 +296,13 @@ import { GenerateDialogComponent } from './generate-dialog.component';
       gap: 12px;
       padding: 18px !important;
       height: 100%;
+    }
+
+    .chapter-num {
+      font-size: 0.72rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--jr-muted);
     }
 
     .art-title {
