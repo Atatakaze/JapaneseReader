@@ -289,18 +289,20 @@ const LEVEL_RANK: Record<string, number> = {
     }
 
     .article-content {
-      padding: 24px !important;
+      padding: 30px 32px !important;
     }
 
     .article-header {
-      margin-bottom: 16px;
+      margin-bottom: 20px;
       border-bottom: 1px solid var(--jr-border);
-      padding-bottom: 14px;
+      padding-bottom: 16px;
 
       h1 {
-        margin: 0 0 10px;
-        font-size: 1.55rem;
-        line-height: 1.4;
+        margin: 0 0 12px;
+        font-family: var(--jr-font-serif);
+        font-size: 1.7rem;
+        font-weight: 600;
+        line-height: 1.45;
       }
     }
 
@@ -393,15 +395,15 @@ const LEVEL_RANK: Record<string, number> = {
       transition: background-color 120ms ease;
 
       &:hover {
-        background: #e8f0fe;
+        background: var(--jr-accent-soft);
       }
 
       &.tok-selected {
-        background: #d2e3fc;
+        background: #dbe5f2;
       }
 
       &.tok-grammar {
-        border-bottom: 2px dashed #1967d2;
+        border-bottom: 1.5px dashed var(--jr-terracotta);
       }
     }
 

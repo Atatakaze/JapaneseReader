@@ -137,39 +137,48 @@ import { formatNtd, formatTokens, UsageService } from '../core/usage.service';
     .brand-block {
       display: flex;
       flex-direction: column;
-      padding: 18px 16px 12px;
+      padding: 22px 18px 16px;
       border-bottom: 1px solid var(--jr-border);
+      gap: 2px;
     }
 
     .brand-jp {
+      font-family: var(--jr-font-serif);
       font-weight: 700;
-      font-size: 1.05rem;
+      font-size: 1.2rem;
+      letter-spacing: 0.04em;
+      color: var(--jr-ink);
     }
 
     .brand-sub {
-      font-size: 0.78rem;
+      font-size: 0.72rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
       color: var(--jr-muted);
     }
 
     .nav-active {
-      background: rgba(25, 103, 210, 0.1) !important;
+      background: var(--jr-accent-soft) !important;
       color: var(--jr-accent) !important;
       font-weight: 600;
+      border-right: 3px solid var(--jr-accent);
     }
 
     .shell-toolbar {
       background: var(--jr-surface);
       border-bottom: 1px solid var(--jr-border);
-      gap: 10px;
+      gap: 12px;
       flex-wrap: wrap;
-      min-height: 60px;
+      min-height: 64px;
       height: auto;
-      padding: 6px 16px;
+      padding: 8px 20px;
     }
 
     .toolbar-title {
+      font-family: var(--jr-font-serif);
       font-weight: 600;
-      font-size: 1.05rem;
+      font-size: 1.15rem;
+      letter-spacing: 0.02em;
     }
 
     .spacer {
@@ -184,17 +193,19 @@ import { formatNtd, formatTokens, UsageService } from '../core/usage.service';
     .usage-meter {
       display: inline-flex;
       align-items: center;
-      padding: 5px 10px;
+      padding: 5px 12px;
       border-radius: 999px;
-      background: #eef3fc;
-      color: #174ea6;
-      font-size: 0.8rem;
+      background: var(--jr-surface-alt);
+      border: 1px solid var(--jr-border);
+      color: var(--jr-ink);
+      font-size: 0.78rem;
       font-weight: 500;
       text-decoration: none;
       white-space: nowrap;
+      transition: background-color 150ms ease;
 
       &:hover {
-        background: #dce7fa;
+        background: #e8e1d3;
       }
     }
 

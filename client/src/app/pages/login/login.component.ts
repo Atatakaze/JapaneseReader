@@ -102,13 +102,19 @@ import { AuthService } from '../../core/auth.service';
       align-items: center;
       justify-content: center;
       padding: 20px;
-      background: radial-gradient(circle at top, #e8f0fe 0%, #f6f7fb 60%);
+      background: radial-gradient(circle at 30% 15%, #efe7d8 0%, #f7f4ee 65%);
     }
 
     .login-card {
       width: 100%;
-      max-width: 400px;
-      padding: 8px;
+      max-width: 410px;
+      padding: 14px 12px;
+    }
+
+    mat-card-title {
+      font-family: var(--jr-font-serif) !important;
+      font-size: 1.6rem !important;
+      letter-spacing: 0.02em;
     }
 
     .loading-box {
