@@ -1,13 +1,13 @@
 import { Router } from 'express';
-import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { requireAuth } from '../auth/middleware.js';
+import { extractRequestGeminiKey, requireAuth } from '../auth/middleware.js';
 import {
   clearChatMessages,
   explainDictionaryItem,
   listChatMessages,
   sendArticleChat,
 } from '../chat/service.js';
+import type { AppDb } from '../db/app-db.js';
 import { BudgetExceededError, MissingApiKeyError, type GeminiService } from '../gemini/client.js';
 
 const ChatBodySchema = z.object({
@@ -22,26 +22,26 @@ const ExplainBodySchema = z.object({
   context: z.string().max(500).optional(),
 });
 
-export function createChatRouter(appDb: DatabaseSync, gemini: GeminiService): Router {
+export function createChatRouter(appDb: AppDb, gemini: GeminiService): Router {
   const router = Router();
   router.use(requireAuth(appDb));
 
-  router.get('/articles/:id/chat', (req, res) => {
+  router.get('/articles/:id/chat', async (req, res) => {
     const id = Number.parseInt(req.params.id, 10);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'Invalid article ID' });
       return;
     }
-    res.json({ messages: listChatMessages(appDb, id) });
+    res.json({ messages: await listChatMessages(appDb, id) });
   });
 
-  router.delete('/articles/:id/chat', (req, res) => {
+  router.delete('/articles/:id/chat', async (req, res) => {
     const id = Number.parseInt(req.params.id, 10);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'Invalid article ID' });
       return;
     }
-    clearChatMessages(appDb, id);
+    await clearChatMessages(appDb, id);
     res.json({ ok: true });
   });
 
@@ -59,6 +59,7 @@ export function createChatRouter(appDb: DatabaseSync, gemini: GeminiService): Ro
     }
 
     const wantsSse = (req.headers.accept || '').includes('text/event-stream');
+    const sessionApiKey = extractRequestGeminiKey(req);
 
     if (wantsSse) {
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -67,12 +68,16 @@ export function createChatRouter(appDb: DatabaseSync, gemini: GeminiService): Ro
       res.flushHeaders?.();
 
       try {
-        const result = await sendArticleChat(appDb, gemini, id, parsed.data);
-        // Stream assistant reply in smooth chunks over SSE
+        const result = await sendArticleChat(appDb, gemini, id, {
+          ...parsed.data,
+          sessionApiKey,
+        });
         const text = result.assistantMessage.content;
         const chunkSize = 48;
         for (let i = 0; i < text.length; i += chunkSize) {
-          res.write(`event: delta\ndata: ${JSON.stringify({ chunk: text.slice(i, i + chunkSize) })}\n\n`);
+          res.write(
+            `event: delta\ndata: ${JSON.stringify({ chunk: text.slice(i, i + chunkSize) })}\n\n`,
+          );
         }
         res.write(`event: done\ndata: ${JSON.stringify(result)}\n\n`);
       } catch (err) {
@@ -91,7 +96,10 @@ export function createChatRouter(appDb: DatabaseSync, gemini: GeminiService): Ro
     }
 
     try {
-      const result = await sendArticleChat(appDb, gemini, id, parsed.data);
+      const result = await sendArticleChat(appDb, gemini, id, {
+        ...parsed.data,
+        sessionApiKey,
+      });
       res.json(result);
     } catch (err) {
       if (err instanceof BudgetExceededError) {
@@ -117,8 +125,13 @@ export function createChatRouter(appDb: DatabaseSync, gemini: GeminiService): Ro
       return;
     }
 
+    const sessionApiKey = extractRequestGeminiKey(req);
+
     try {
-      const result = await explainDictionaryItem(appDb, gemini, parsed.data);
+      const result = await explainDictionaryItem(appDb, gemini, {
+        ...parsed.data,
+        sessionApiKey,
+      });
       res.json(result);
     } catch (err) {
       if (err instanceof BudgetExceededError) {

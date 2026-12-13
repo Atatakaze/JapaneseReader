@@ -92,9 +92,10 @@ describe('Dictionary & Grammar API', () => {
   const instances: AppInstance[] = [];
 
   async function bootAuthed() {
-    const instance = createApp({
+    const instance = await createApp({
       dbPath: ':memory:',
       dictDbPath: ':memory:',
+      appUsernameEnv: 'tester',
       appPasswordEnv: 'dict-test-pass',
       disableRateLimit: true,
       cookieSecure: 'false',
@@ -103,7 +104,7 @@ describe('Dictionary & Grammar API', () => {
 
     const loginRes = await request(instance.app)
       .post('/api/auth/login')
-      .send({ password: 'dict-test-pass' });
+      .send({ username: 'tester', apiKey: 'dict-test-pass' });
 
     return {
       ...instance,

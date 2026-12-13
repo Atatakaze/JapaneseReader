@@ -1,11 +1,11 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { AppDb } from '../app-db.js';
 import type { Migration } from './001_initial.js';
 
 export const migration002Grammar: Migration = {
   id: 2,
   name: '002_grammar',
-  up(db: DatabaseSync): void {
-    db.exec(`
+  async up(db: AppDb): Promise<void> {
+    await db.execMultiple(`
       CREATE TABLE IF NOT EXISTS grammar_points (
         id TEXT PRIMARY KEY,
         pattern TEXT NOT NULL,

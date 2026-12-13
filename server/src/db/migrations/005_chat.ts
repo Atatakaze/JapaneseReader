@@ -1,11 +1,11 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { AppDb } from '../app-db.js';
 import type { Migration } from './001_initial.js';
 
 export const migration005Chat: Migration = {
   id: 5,
   name: '005_chat',
-  up(db: DatabaseSync): void {
-    db.exec(`
+  async up(db: AppDb): Promise<void> {
+    await db.execMultiple(`
       CREATE TABLE IF NOT EXISTS chat_messages (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,

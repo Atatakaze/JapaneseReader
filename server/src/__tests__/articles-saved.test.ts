@@ -22,9 +22,10 @@ describe('Articles, Reader lookup & Saved Words API', () => {
   const instances: AppInstance[] = [];
 
   async function bootAuthed() {
-    const instance = createApp({
+    const instance = await createApp({
       dbPath: ':memory:',
       dictDbPath: ':memory:',
+      appUsernameEnv: 'tester',
       appPasswordEnv: 'reader-test-pw',
       disableRateLimit: true,
       cookieSecure: 'false',
@@ -34,7 +35,7 @@ describe('Articles, Reader lookup & Saved Words API', () => {
 
     const loginRes = await request(instance.app)
       .post('/api/auth/login')
-      .send({ password: 'reader-test-pw' });
+      .send({ username: 'tester', apiKey: 'reader-test-pw' });
 
     return {
       ...instance,

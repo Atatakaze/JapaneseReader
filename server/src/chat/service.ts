@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { AppDb } from '../db/app-db.js';
 import type { GeminiService } from '../gemini/client.js';
 
 export interface ChatMessage {
@@ -32,41 +32,42 @@ function mapRow(row: ChatRow): ChatMessage {
   };
 }
 
-export function listChatMessages(appDb: DatabaseSync, articleId: number): ChatMessage[] {
-  const rows = appDb
-    .prepare('SELECT * FROM chat_messages WHERE article_id = ? ORDER BY id ASC')
-    .all(articleId) as unknown as ChatRow[];
+export async function listChatMessages(appDb: AppDb, articleId: number): Promise<ChatMessage[]> {
+  const rows = await appDb.queryAll<ChatRow>(
+    'SELECT * FROM chat_messages WHERE article_id = ? ORDER BY id ASC',
+    [articleId],
+  );
   return rows.map(mapRow);
 }
 
-export function clearChatMessages(appDb: DatabaseSync, articleId: number): void {
-  appDb.prepare('DELETE FROM chat_messages WHERE article_id = ?').run(articleId);
+export async function clearChatMessages(appDb: AppDb, articleId: number): Promise<void> {
+  await appDb.run('DELETE FROM chat_messages WHERE article_id = ?', [articleId]);
 }
 
 export async function sendArticleChat(
-  appDb: DatabaseSync,
+  appDb: AppDb,
   gemini: GeminiService,
   articleId: number,
-  input: { message: string; attachedSentence?: string | null },
+  input: { message: string; attachedSentence?: string | null; sessionApiKey?: string },
 ): Promise<{ userMessage: ChatMessage; assistantMessage: ChatMessage }> {
-  const article = appDb
-    .prepare('SELECT id, title, body, level, category FROM articles WHERE id = ?')
-    .get(articleId) as
-    | { id: number; title: string; body: string; level: string; category: string }
-    | undefined;
+  const article = await appDb.queryOne<{
+    id: number;
+    title: string;
+    body: string;
+    level: string;
+    category: string;
+  }>('SELECT id, title, body, level, category FROM articles WHERE id = ?', [articleId]);
 
   if (!article) {
     throw new Error('ARTICLE_NOT_FOUND');
   }
 
-  // Cost control: send only the last N messages + article body
-  const recentRows = appDb
-    .prepare(
-      `SELECT * FROM (
-         SELECT * FROM chat_messages WHERE article_id = ? ORDER BY id DESC LIMIT ?
-       ) ORDER BY id ASC`,
-    )
-    .all(articleId, MAX_HISTORY_TURNS) as unknown as ChatRow[];
+  const recentRows = await appDb.queryAll<ChatRow>(
+    `SELECT * FROM (
+       SELECT * FROM chat_messages WHERE article_id = ? ORDER BY id DESC LIMIT ?
+     ) ORDER BY id ASC`,
+    [articleId, MAX_HISTORY_TURNS],
+  );
 
   const historyText = recentRows
     .map((m) => `${m.role === 'user' ? 'Learner' : 'Tutor'}: ${m.content}`)
@@ -90,27 +91,26 @@ export async function sendArticleChat(
     input: promptParts.join('\n\n'),
     estimatedInputTokens: Math.max(400, Math.ceil(promptParts.join('\n').length / 2)),
     estimatedOutputTokens: 700,
+    apiKeyOverride: input.sessionApiKey,
   });
 
   const nowUser = new Date().toISOString();
-  const userInsert = appDb
-    .prepare(
-      `INSERT INTO chat_messages (article_id, role, content, attached_sentence, created_at)
-       VALUES (?, 'user', ?, ?, ?)`,
-    )
-    .run(articleId, trimmedMsg, attached, nowUser);
+  const userInsert = await appDb.run(
+    `INSERT INTO chat_messages (article_id, role, content, attached_sentence, created_at)
+     VALUES (?, 'user', ?, ?, ?)`,
+    [articleId, trimmedMsg, attached, nowUser],
+  );
 
   const nowAssistant = new Date().toISOString();
-  const assistantInsert = appDb
-    .prepare(
-      `INSERT INTO chat_messages (article_id, role, content, attached_sentence, created_at)
-       VALUES (?, 'assistant', ?, NULL, ?)`,
-    )
-    .run(articleId, reply.text.trim(), nowAssistant);
+  const assistantInsert = await appDb.run(
+    `INSERT INTO chat_messages (article_id, role, content, attached_sentence, created_at)
+     VALUES (?, 'assistant', ?, NULL, ?)`,
+    [articleId, reply.text.trim(), nowAssistant],
+  );
 
   return {
     userMessage: {
-      id: Number(userInsert.lastInsertRowid),
+      id: userInsert.lastInsertRowid,
       articleId,
       role: 'user',
       content: trimmedMsg,
@@ -118,7 +118,7 @@ export async function sendArticleChat(
       createdAt: nowUser,
     },
     assistantMessage: {
-      id: Number(assistantInsert.lastInsertRowid),
+      id: assistantInsert.lastInsertRowid,
       articleId,
       role: 'assistant',
       content: reply.text.trim(),
@@ -129,14 +129,21 @@ export async function sendArticleChat(
 }
 
 export async function explainDictionaryItem(
-  appDb: DatabaseSync,
+  appDb: AppDb,
   gemini: GeminiService,
-  input: { kind: 'word' | 'kanji' | 'grammar'; term: string; id?: string; context?: string },
+  input: {
+    kind: 'word' | 'kanji' | 'grammar';
+    term: string;
+    id?: string;
+    context?: string;
+    sessionApiKey?: string;
+  },
 ): Promise<{ explanation: string; cached: boolean }> {
   if (input.kind === 'grammar' && input.id) {
-    const row = appDb
-      .prepare('SELECT detailed_explanation FROM grammar_points WHERE id = ?')
-      .get(input.id) as { detailed_explanation: string | null } | undefined;
+    const row = await appDb.queryOne<{ detailed_explanation: string | null }>(
+      'SELECT detailed_explanation FROM grammar_points WHERE id = ?',
+      [input.id],
+    );
     if (row?.detailed_explanation) {
       return { explanation: row.detailed_explanation, cached: true };
     }
@@ -156,14 +163,16 @@ export async function explainDictionaryItem(
     input: prompt,
     estimatedInputTokens: 300,
     estimatedOutputTokens: 600,
+    apiKeyOverride: input.sessionApiKey,
   });
 
   const explanation = res.text.trim();
 
   if (input.kind === 'grammar' && input.id) {
-    appDb
-      .prepare('UPDATE grammar_points SET detailed_explanation = ?, updated_at = ? WHERE id = ?')
-      .run(explanation, new Date().toISOString(), input.id);
+    await appDb.run(
+      'UPDATE grammar_points SET detailed_explanation = ?, updated_at = ? WHERE id = ?',
+      [explanation, new Date().toISOString(), input.id],
+    );
   }
 
   return { explanation, cached: false };

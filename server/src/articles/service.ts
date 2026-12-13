@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import type { AppDb, SqlStatement } from '../db/app-db.js';
 import type { FuriganaSegment } from '../nlp/furigana.js';
 import { tokenizeText } from '../nlp/tokenizer.js';
 
@@ -157,19 +158,21 @@ function extractSentence(body: string, startOffset: number, endOffset: number): 
   return body.slice(start, end).trim();
 }
 
-function detectSeedGrammarInText(
-  appDb: DatabaseSync,
+async function detectSeedGrammarInText(
+  appDb: AppDb,
   body: string,
-): Array<{
-  grammarPointId: string;
-  matchedText: string;
-  sentence: string;
-  startOffset: number;
-  endOffset: number;
-}> {
-  const rows = appDb
-    .prepare('SELECT id, pattern, reading FROM grammar_points')
-    .all() as Array<{ id: string; pattern: string; reading: string }>;
+): Promise<
+  Array<{
+    grammarPointId: string;
+    matchedText: string;
+    sentence: string;
+    startOffset: number;
+    endOffset: number;
+  }>
+> {
+  const rows = await appDb.queryAll<{ id: string; pattern: string; reading: string }>(
+    'SELECT id, pattern, reading FROM grammar_points',
+  );
 
   const matches: Array<{
     grammarPointId: string;
@@ -180,7 +183,6 @@ function detectSeedGrammarInText(
   }> = [];
 
   for (const row of rows) {
-    // Strip leading/trailing ～, parenthetical notes, and split variants by /
     const variants = row.pattern
       .replace(/（[^）]*）/g, '')
       .split('/')
@@ -239,7 +241,7 @@ function lookupDictEntryId(
 }
 
 export async function createAndAnalyzeArticle(
-  appDb: DatabaseSync,
+  appDb: AppDb,
   dictDb: DatabaseSync | null,
   input: CreateArticleInput,
 ): Promise<ArticleDetail> {
@@ -249,7 +251,7 @@ export async function createAndAnalyzeArticle(
   const nowIso = new Date().toISOString();
 
   const tokens = await tokenizeText(body);
-  const grammarMatches = input.grammarMatches ?? detectSeedGrammarInText(appDb, body);
+  const grammarMatches = input.grammarMatches ?? (await detectSeedGrammarInText(appDb, body));
 
   const tokenLinks = tokens.map((tok) => {
     if (tok.pos === '記号' || !tok.surface.trim()) {
@@ -258,41 +260,40 @@ export async function createAndAnalyzeArticle(
     return lookupDictEntryId(dictDb, tok.dictForm, tok.surface);
   });
 
-  appDb.exec('BEGIN');
-  let articleId = 0;
-  try {
-    const res = appDb
-      .prepare(
-        `INSERT INTO articles (
-           title, body, source, url, is_ai_generated, category, level,
-           reading_time_min, is_read, published_at, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
-      )
-      .run(
-        title,
-        body,
-        input.source || 'manual',
-        input.url ?? null,
-        input.isAiGenerated ? 1 : 0,
-        input.category || 'daily-life',
-        input.level || 'N3',
-        readingTimeMin,
-        input.publishedAt ?? null,
-        nowIso,
-      );
+  const res = await appDb.run(
+    `INSERT INTO articles (
+       title, body, source, url, is_ai_generated, category, level,
+       reading_time_min, is_read, published_at, created_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+    [
+      title,
+      body,
+      input.source || 'manual',
+      input.url ?? null,
+      input.isAiGenerated ? 1 : 0,
+      input.category || 'daily-life',
+      input.level || 'N3',
+      readingTimeMin,
+      input.publishedAt ?? null,
+      nowIso,
+    ],
+  );
 
-    articleId = Number(res.lastInsertRowid);
+  const articleId = res.lastInsertRowid;
+  const statements: SqlStatement[] = [];
 
-    const insertTok = appDb.prepare(`
-      INSERT INTO article_tokens (
-        article_id, token_index, surface, reading, dict_form, pos,
-        start_offset, end_offset, segments_json, dict_entry_id, jlpt_level
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
+  const insertTokSql = `
+    INSERT INTO article_tokens (
+      article_id, token_index, surface, reading, dict_form, pos,
+      start_offset, end_offset, segments_json, dict_entry_id, jlpt_level
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `;
 
-    tokens.forEach((tok, idx) => {
-      const link = tokenLinks[idx];
-      insertTok.run(
+  tokens.forEach((tok, idx) => {
+    const link = tokenLinks[idx];
+    statements.push({
+      sql: insertTokSql,
+      args: [
         articleId,
         idx,
         tok.surface,
@@ -304,43 +305,48 @@ export async function createAndAnalyzeArticle(
         JSON.stringify(tok.segments),
         link.entryId,
         link.jlpt,
-      );
+      ],
     });
+  });
 
-    const insertGrammar = appDb.prepare(`
-      INSERT INTO article_grammar (
-        article_id, grammar_point_id, matched_text, sentence, start_offset, end_offset
-      ) VALUES (?, ?, ?, ?, ?, ?)
-    `);
+  const insertGrammarSql = `
+    INSERT INTO article_grammar (
+      article_id, grammar_point_id, matched_text, sentence, start_offset, end_offset
+    ) VALUES (?, ?, ?, ?, ?, ?)
+  `;
 
-    for (const gm of grammarMatches) {
-      insertGrammar.run(
+  for (const gm of grammarMatches) {
+    statements.push({
+      sql: insertGrammarSql,
+      args: [
         articleId,
         gm.grammarPointId,
         gm.matchedText,
         gm.sentence,
         gm.startOffset,
         gm.endOffset,
-      );
-    }
+      ],
+    });
+  }
 
-    appDb.exec('COMMIT');
+  try {
+    await appDb.batch(statements);
   } catch (err) {
-    appDb.exec('ROLLBACK');
+    await appDb.run('DELETE FROM articles WHERE id = ?', [articleId]).catch(() => {});
     throw err;
   }
 
-  const detail = getArticleDetail(appDb, articleId);
+  const detail = await getArticleDetail(appDb, articleId);
   if (!detail) {
     throw new Error('Failed to load newly created article');
   }
   return detail;
 }
 
-export function listArticles(
-  appDb: DatabaseSync,
+export async function listArticles(
+  appDb: AppDb,
   filters: ArticleListFilters = {},
-): ArticleSummary[] {
+): Promise<ArticleSummary[]> {
   const where: string[] = [];
   const params: Array<string | number> = [];
 
@@ -371,25 +377,22 @@ export function listArticles(
     LIMIT ?
   `;
 
-  const rows = appDb.prepare(sql).all(...params) as unknown as ArticleRow[];
+  const rows = await appDb.queryAll<ArticleRow>(sql, params);
   return rows.map(mapArticleSummary);
 }
 
-export function getArticleDetail(appDb: DatabaseSync, id: number): ArticleDetail | null {
-  const row = appDb
-    .prepare('SELECT * FROM articles WHERE id = ?')
-    .get(id) as unknown as ArticleRow | undefined;
-
+export async function getArticleDetail(appDb: AppDb, id: number): Promise<ArticleDetail | null> {
+  const row = await appDb.queryOne<ArticleRow>('SELECT * FROM articles WHERE id = ?', [id]);
   if (!row) {
     return null;
   }
 
-  const tokenRows = appDb
-    .prepare('SELECT * FROM article_tokens WHERE article_id = ? ORDER BY token_index ASC')
-    .all(id) as unknown as TokenRow[];
-
-  const grammarRows = appDb
-    .prepare(
+  const [tokenRows, grammarRows] = await Promise.all([
+    appDb.queryAll<TokenRow>(
+      'SELECT * FROM article_tokens WHERE article_id = ? ORDER BY token_index ASC',
+      [id],
+    ),
+    appDb.queryAll<GrammarMatchRow>(
       `SELECT
          ag.id,
          ag.grammar_point_id,
@@ -409,8 +412,9 @@ export function getArticleDetail(appDb: DatabaseSync, id: number): ArticleDetail
        JOIN grammar_points gp ON gp.id = ag.grammar_point_id
        WHERE ag.article_id = ?
        ORDER BY ag.start_offset ASC`,
-    )
-    .all(id) as unknown as GrammarMatchRow[];
+      [id],
+    ),
+  ]);
 
   return {
     ...mapArticleSummary(row),
@@ -447,14 +451,19 @@ export function getArticleDetail(appDb: DatabaseSync, id: number): ArticleDetail
   };
 }
 
-export function setArticleRead(appDb: DatabaseSync, id: number, isRead: boolean): boolean {
-  const res = appDb
-    .prepare('UPDATE articles SET is_read = ? WHERE id = ?')
-    .run(isRead ? 1 : 0, id);
-  return Number(res.changes) > 0;
+export async function setArticleRead(
+  appDb: AppDb,
+  id: number,
+  isRead: boolean,
+): Promise<boolean> {
+  const res = await appDb.run('UPDATE articles SET is_read = ? WHERE id = ?', [
+    isRead ? 1 : 0,
+    id,
+  ]);
+  return res.changes > 0;
 }
 
-export function deleteArticle(appDb: DatabaseSync, id: number): boolean {
-  const res = appDb.prepare('DELETE FROM articles WHERE id = ?').run(id);
-  return Number(res.changes) > 0;
+export async function deleteArticle(appDb: AppDb, id: number): Promise<boolean> {
+  const res = await appDb.run('DELETE FROM articles WHERE id = ?', [id]);
+  return res.changes > 0;
 }

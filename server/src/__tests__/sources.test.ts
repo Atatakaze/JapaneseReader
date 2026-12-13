@@ -196,9 +196,10 @@ describe('Real article source importers (offline fixtures)', () => {
       'https://yomimaru.app/news/n3/feed.json': { status: 500, body: 'Server Error' },
     });
 
-    const instance = createApp({
+    const instance = await createApp({
       dbPath: ':memory:',
       dictDbPath: ':memory:',
+      appUsernameEnv: 'tester',
       appPasswordEnv: 'sources-test-pw',
       disableRateLimit: true,
       cookieSecure: 'false',
@@ -208,7 +209,7 @@ describe('Real article source importers (offline fixtures)', () => {
 
     const loginRes = await request(instance.app)
       .post('/api/auth/login')
-      .send({ password: 'sources-test-pw' });
+      .send({ username: 'tester', apiKey: 'sources-test-pw' });
     const cookies = loginRes.headers['set-cookie'] as string[];
 
     const imp1 = await request(instance.app)

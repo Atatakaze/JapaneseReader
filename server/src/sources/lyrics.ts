@@ -1,6 +1,7 @@
 import * as cheerio from 'cheerio';
 import type { DatabaseSync } from 'node:sqlite';
 import { createAndAnalyzeArticle, type ArticleDetail } from '../articles/service.js';
+import type { AppDb } from '../db/app-db.js';
 import type { AppSettings, JlptLevel } from '../settings/schema.js';
 import { fetchTextWithRetry, hasJapaneseText, sleep } from './http.js';
 import { getExistingArticleUrls } from './registry.js';
@@ -133,7 +134,7 @@ export async function fetchLrclibSongsForArtist(
 }
 
 export async function fetchRandomFavoriteSongs(
-  appDb: DatabaseSync,
+  appDb: AppDb,
   dictDb: DatabaseSync | null,
   settings: AppSettings,
   options: {
@@ -152,7 +153,7 @@ export async function fetchRandomFavoriteSongs(
     return { articles, warnings };
   }
 
-  const existingUrls = getExistingArticleUrls(appDb);
+  const existingUrls = await getExistingArticleUrls(appDb);
   const shuffledArtists = shuffle(artists);
 
   for (let i = 0; i < options.count; i += 1) {

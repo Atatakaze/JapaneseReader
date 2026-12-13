@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import {
   createAndAnalyzeArticle,
@@ -9,6 +8,7 @@ import {
   setArticleRead,
 } from '../articles/service.js';
 import { requireAuth } from '../auth/middleware.js';
+import type { AppDb } from '../db/app-db.js';
 import type { DictContext } from '../dict/importer.js';
 import { JLPT_LEVELS } from '../settings/schema.js';
 
@@ -27,19 +27,23 @@ const MarkReadSchema = z.object({
   isRead: z.boolean(),
 });
 
-export function createArticlesRouter(appDb: DatabaseSync, dictCtx: DictContext): Router {
+export function createArticlesRouter(appDb: AppDb, dictCtx: DictContext): Router {
   const router = Router();
   router.use(requireAuth(appDb));
 
-  router.get('/', (req, res) => {
-    const source = typeof req.query.source === 'string' && req.query.source ? req.query.source : undefined;
-    const category = typeof req.query.category === 'string' && req.query.category ? req.query.category : undefined;
-    const level = typeof req.query.level === 'string' && req.query.level ? req.query.level : undefined;
+  router.get('/', async (req, res) => {
+    const source =
+      typeof req.query.source === 'string' && req.query.source ? req.query.source : undefined;
+    const category =
+      typeof req.query.category === 'string' && req.query.category ? req.query.category : undefined;
+    const level =
+      typeof req.query.level === 'string' && req.query.level ? req.query.level : undefined;
     const readParam = typeof req.query.isRead === 'string' ? req.query.isRead : undefined;
     const isRead = readParam === 'true' ? true : readParam === 'false' ? false : undefined;
-    const limit = typeof req.query.limit === 'string' ? Number.parseInt(req.query.limit, 10) : undefined;
+    const limit =
+      typeof req.query.limit === 'string' ? Number.parseInt(req.query.limit, 10) : undefined;
 
-    const articles = listArticles(appDb, {
+    const articles = await listArticles(appDb, {
       source,
       category,
       level,
@@ -69,14 +73,14 @@ export function createArticlesRouter(appDb: DatabaseSync, dictCtx: DictContext):
     }
   });
 
-  router.get('/:id', (req, res) => {
+  router.get('/:id', async (req, res) => {
     const id = Number.parseInt(req.params.id, 10);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'Invalid article ID' });
       return;
     }
 
-    const article = getArticleDetail(appDb, id);
+    const article = await getArticleDetail(appDb, id);
     if (!article) {
       res.status(404).json({ error: 'Article not found' });
       return;
@@ -84,7 +88,7 @@ export function createArticlesRouter(appDb: DatabaseSync, dictCtx: DictContext):
     res.json(article);
   });
 
-  router.patch('/:id/read', (req, res) => {
+  router.patch('/:id/read', async (req, res) => {
     const id = Number.parseInt(req.params.id, 10);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'Invalid article ID' });
@@ -97,7 +101,7 @@ export function createArticlesRouter(appDb: DatabaseSync, dictCtx: DictContext):
       return;
     }
 
-    const updated = setArticleRead(appDb, id, parsed.data.isRead);
+    const updated = await setArticleRead(appDb, id, parsed.data.isRead);
     if (!updated) {
       res.status(404).json({ error: 'Article not found' });
       return;
@@ -105,14 +109,14 @@ export function createArticlesRouter(appDb: DatabaseSync, dictCtx: DictContext):
     res.json({ ok: true, isRead: parsed.data.isRead });
   });
 
-  router.delete('/:id', (req, res) => {
+  router.delete('/:id', async (req, res) => {
     const id = Number.parseInt(req.params.id, 10);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'Invalid article ID' });
       return;
     }
 
-    const deleted = deleteArticle(appDb, id);
+    const deleted = await deleteArticle(appDb, id);
     if (!deleted) {
       res.status(404).json({ error: 'Article not found' });
       return;

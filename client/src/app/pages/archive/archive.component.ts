@@ -1,5 +1,6 @@
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, OnInit, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -201,13 +202,7 @@ import { SavedWordsService } from '../../core/saved-words.service';
           <div class="tab-body">
             <div class="top-bar">
               <span class="muted">Words bookmarked while reading articles.</span>
-              <a
-                mat-stroked-button
-                href="/api/saved-words/export.csv"
-                download="saved-words.csv"
-              >
-                Export CSV
-              </a>
+              <button mat-stroked-button type="button" (click)="exportCsv()">Export CSV</button>
             </div>
 
             @if (savedWordsService.words().length === 0) {
@@ -394,6 +389,7 @@ import { SavedWordsService } from '../../core/saved-words.service';
 export class ArchiveComponent implements OnInit {
   private readonly articlesService = inject(ArticlesService);
   protected readonly savedWordsService = inject(SavedWordsService);
+  private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
 
   protected readonly jlptLevels = JLPT_LEVELS;
@@ -487,5 +483,17 @@ export class ArchiveComponent implements OnInit {
 
   protected async removeSavedWord(id: number): Promise<void> {
     await this.savedWordsService.remove(id);
+  }
+
+  protected async exportCsv(): Promise<void> {
+    const blob = await firstValueFrom(
+      this.http.get('/api/saved-words/export.csv', { responseType: 'blob' }),
+    );
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'saved-words.csv';
+    link.click();
+    URL.revokeObjectURL(url);
   }
 }

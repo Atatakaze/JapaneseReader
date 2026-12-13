@@ -1,11 +1,14 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { ApiConfigService } from './api-config.service';
 import type { ChatMessage } from './models';
+import { buildAuthHeaders } from './session-store';
 
 @Injectable({ providedIn: 'root' })
 export class ChatService {
   private readonly http = inject(HttpClient);
+  private readonly apiConfig = inject(ApiConfigService);
 
   async getHistory(articleId: number): Promise<ChatMessage[]> {
     const res = await firstValueFrom(
@@ -24,13 +27,12 @@ export class ChatService {
     attachedSentence: string | null,
     onDelta: (chunk: string) => void,
   ): Promise<{ userMessage: ChatMessage; assistantMessage: ChatMessage }> {
-    const res = await fetch(`/api/articles/${articleId}/chat`, {
+    const res = await fetch(this.apiConfig.apiUrl(`/api/articles/${articleId}/chat`), {
       method: 'POST',
-      headers: {
+      headers: buildAuthHeaders({
         'Content-Type': 'application/json',
         Accept: 'text/event-stream',
-      },
-      credentials: 'same-origin',
+      }),
       body: JSON.stringify({ message, attachedSentence }),
     });
 

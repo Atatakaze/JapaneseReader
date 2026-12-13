@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { AppDb } from '../db/app-db.js';
 
 export interface SavedWord {
   id: number;
@@ -48,32 +48,30 @@ function mapRow(row: SavedWordRow): SavedWord {
   };
 }
 
-export function listSavedWords(appDb: DatabaseSync): SavedWord[] {
-  const rows = appDb
-    .prepare('SELECT * FROM saved_words ORDER BY created_at DESC, id DESC')
-    .all() as unknown as SavedWordRow[];
+export async function listSavedWords(appDb: AppDb): Promise<SavedWord[]> {
+  const rows = await appDb.queryAll<SavedWordRow>(
+    'SELECT * FROM saved_words ORDER BY created_at DESC, id DESC',
+  );
   return rows.map(mapRow);
 }
 
-export function saveWord(appDb: DatabaseSync, input: SaveWordInput): SavedWord {
+export async function saveWord(appDb: AppDb, input: SaveWordInput): Promise<SavedWord> {
   const nowIso = new Date().toISOString();
   const headword = input.headword.trim();
   const reading = input.reading.trim();
   const meaning = input.meaning.trim();
 
-  appDb
-    .prepare(
-      `INSERT INTO saved_words (
-         dict_entry_id, headword, reading, meaning, jlpt_level, article_id, context_sentence, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(headword, reading) DO UPDATE SET
-         dict_entry_id = COALESCE(excluded.dict_entry_id, saved_words.dict_entry_id),
-         meaning = excluded.meaning,
-         jlpt_level = COALESCE(excluded.jlpt_level, saved_words.jlpt_level),
-         article_id = COALESCE(excluded.article_id, saved_words.article_id),
-         context_sentence = COALESCE(excluded.context_sentence, saved_words.context_sentence)`,
-    )
-    .run(
+  await appDb.run(
+    `INSERT INTO saved_words (
+       dict_entry_id, headword, reading, meaning, jlpt_level, article_id, context_sentence, created_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(headword, reading) DO UPDATE SET
+       dict_entry_id = COALESCE(excluded.dict_entry_id, saved_words.dict_entry_id),
+       meaning = excluded.meaning,
+       jlpt_level = COALESCE(excluded.jlpt_level, saved_words.jlpt_level),
+       article_id = COALESCE(excluded.article_id, saved_words.article_id),
+       context_sentence = COALESCE(excluded.context_sentence, saved_words.context_sentence)`,
+    [
       input.dictEntryId ?? null,
       headword,
       reading,
@@ -82,18 +80,23 @@ export function saveWord(appDb: DatabaseSync, input: SaveWordInput): SavedWord {
       input.articleId ?? null,
       input.contextSentence ?? null,
       nowIso,
-    );
+    ],
+  );
 
-  const row = appDb
-    .prepare('SELECT * FROM saved_words WHERE headword = ? AND reading = ?')
-    .get(headword, reading) as unknown as SavedWordRow;
+  const row = await appDb.queryOne<SavedWordRow>(
+    'SELECT * FROM saved_words WHERE headword = ? AND reading = ?',
+    [headword, reading],
+  );
 
+  if (!row) {
+    throw new Error('Failed to retrieve saved word');
+  }
   return mapRow(row);
 }
 
-export function deleteSavedWord(appDb: DatabaseSync, id: number): boolean {
-  const res = appDb.prepare('DELETE FROM saved_words WHERE id = ?').run(id);
-  return Number(res.changes) > 0;
+export async function deleteSavedWord(appDb: AppDb, id: number): Promise<boolean> {
+  const res = await appDb.run('DELETE FROM saved_words WHERE id = ?', [id]);
+  return res.changes > 0;
 }
 
 function escapeCsvCell(value: string | null | undefined): string {
@@ -104,8 +107,8 @@ function escapeCsvCell(value: string | null | undefined): string {
   return str;
 }
 
-export function exportSavedWordsCsv(appDb: DatabaseSync): string {
-  const words = listSavedWords(appDb);
+export async function exportSavedWordsCsv(appDb: AppDb): Promise<string> {
+  const words = await listSavedWords(appDb);
   const header = 'headword,reading,meaning,jlpt_level,context_sentence,created_at';
   const lines = words.map((w) =>
     [
@@ -117,6 +120,5 @@ export function exportSavedWordsCsv(appDb: DatabaseSync): string {
       escapeCsvCell(w.createdAt),
     ].join(','),
   );
-  // Prefix UTF-8 BOM so Excel / Anki display Japanese cleanly
   return `\uFEFF${header}\r\n${lines.join('\r\n')}\r\n`;
 }

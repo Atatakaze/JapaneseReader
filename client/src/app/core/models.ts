@@ -17,6 +17,7 @@ export const AVAILABLE_CATEGORIES = [
 export interface AuthStatus {
   initialized: boolean;
   authenticated: boolean;
+  username: string | null;
 }
 
 export interface CustomRssFeed {
@@ -56,7 +57,7 @@ export interface PublicSettings {
     startingCreditTwd: number;
     monthlyBudgetTwd: number;
     hasApiKey: boolean;
-    apiKeySource: 'settings' | 'env' | 'none';
+    apiKeySource: 'session' | 'settings' | 'env' | 'none';
     apiKeyPreview: string | null;
   };
 }

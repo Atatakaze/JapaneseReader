@@ -15,9 +15,10 @@ describe('Article Chat Tutor & Dictionary Explain API', () => {
 
   it('persists article chat turns, streams SSE deltas, logs usage, and clears history', async () => {
     let lastPrompt = '';
-    const instance = createApp({
+    const instance = await createApp({
       dbPath: ':memory:',
       dictDbPath: ':memory:',
+      appUsernameEnv: 'tester',
       appPasswordEnv: 'chat-test-pw',
       geminiApiKeyEnv: 'AIzaMockChatKey123',
       disableRateLimit: true,
@@ -36,7 +37,7 @@ describe('Article Chat Tutor & Dictionary Explain API', () => {
 
     const loginRes = await request(instance.app)
       .post('/api/auth/login')
-      .send({ password: 'chat-test-pw' });
+      .send({ username: 'tester', apiKey: 'chat-test-pw' });
     const cookies = loginRes.headers['set-cookie'] as string[];
 
     const artRes = await request(instance.app)
@@ -87,9 +88,10 @@ describe('Article Chat Tutor & Dictionary Explain API', () => {
 
   it('caches grammar explanations in grammar_points after the first Gemini call', async () => {
     let calls = 0;
-    const instance = createApp({
+    const instance = await createApp({
       dbPath: ':memory:',
       dictDbPath: ':memory:',
+      appUsernameEnv: 'tester',
       appPasswordEnv: 'explain-test-pw',
       geminiApiKeyEnv: 'AIzaMockExplainKey',
       disableRateLimit: true,
@@ -108,7 +110,7 @@ describe('Article Chat Tutor & Dictionary Explain API', () => {
 
     const loginRes = await request(instance.app)
       .post('/api/auth/login')
-      .send({ password: 'explain-test-pw' });
+      .send({ username: 'tester', apiKey: 'explain-test-pw' });
     const cookies = loginRes.headers['set-cookie'] as string[];
 
     const first = await request(instance.app)

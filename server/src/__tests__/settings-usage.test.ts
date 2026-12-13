@@ -6,9 +6,10 @@ describe('Settings & NT$ usage summary', () => {
   const instances: AppInstance[] = [];
 
   async function bootAuthed(overrides: Parameters<typeof createApp>[0] = {}) {
-    const instance = createApp({
+    const instance = await createApp({
       dbPath: ':memory:',
       dictDbPath: ':memory:',
+      appUsernameEnv: 'tester',
       appPasswordEnv: 'test-password-123',
       disableRateLimit: true,
       cookieSecure: 'false',
@@ -18,7 +19,7 @@ describe('Settings & NT$ usage summary', () => {
 
     const loginRes = await request(instance.app)
       .post('/api/auth/login')
-      .send({ password: 'test-password-123' });
+      .send({ username: 'tester', apiKey: 'test-password-123' });
 
     return {
       ...instance,
@@ -123,24 +124,29 @@ describe('Settings & NT$ usage summary', () => {
         ? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 12, 0, 0)).toISOString()
         : todayIso;
 
-    db.prepare(
+    await db.run(
       `INSERT INTO gemini_usage (created_at, purpose, model, input_tokens, output_tokens, thinking_tokens, cost_usd)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(todayIso, 'generate_article', 'gemini-3.8-flash', 2000, 1000, 500, 0.02);
+      [todayIso, 'generate_article', 'gemini-3.8-flash', 2000, 1000, 500, 0.02],
+    );
 
     if (now.getUTCDate() > 1) {
-      db.prepare(
+      await db.run(
         `INSERT INTO gemini_usage (created_at, purpose, model, input_tokens, output_tokens, thinking_tokens, cost_usd)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ).run(sameMonthOtherDay, 'chat', 'gemini-3.8-flash', 1000, 500, 0, 0.03);
+        [sameMonthOtherDay, 'chat', 'gemini-3.8-flash', 1000, 500, 0, 0.03],
+      );
     }
 
     // Prior month row should be excluded
-    const prevMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15, 12, 0, 0)).toISOString();
-    db.prepare(
+    const prevMonth = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15, 12, 0, 0),
+    ).toISOString();
+    await db.run(
       `INSERT INTO gemini_usage (created_at, purpose, model, input_tokens, output_tokens, thinking_tokens, cost_usd)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(prevMonth, 'chat', 'gemini-3.8-flash', 9999, 9999, 0, 5.0);
+      [prevMonth, 'chat', 'gemini-3.8-flash', 9999, 9999, 0, 5.0],
+    );
 
     // unused variable guard
     void yesterdayDate;

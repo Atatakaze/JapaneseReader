@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { AppDb } from '../db/app-db.js';
 
 const HEALTH_KEY = 'source_health';
 
@@ -11,10 +11,10 @@ export interface SourceHealthEntry {
 
 export type SourceHealthMap = Record<string, SourceHealthEntry>;
 
-export function getSourceHealthMap(db: DatabaseSync): SourceHealthMap {
-  const row = db
-    .prepare('SELECT value FROM settings WHERE key = ?')
-    .get(HEALTH_KEY) as { value: string } | undefined;
+export async function getSourceHealthMap(db: AppDb): Promise<SourceHealthMap> {
+  const row = await db.queryOne<{ value: string }>('SELECT value FROM settings WHERE key = ?', [
+    HEALTH_KEY,
+  ]);
 
   if (!row) {
     return {};
@@ -27,12 +27,12 @@ export function getSourceHealthMap(db: DatabaseSync): SourceHealthMap {
   }
 }
 
-export function recordSourceHealth(
-  db: DatabaseSync,
+export async function recordSourceHealth(
+  db: AppDb,
   sourceId: string,
   entry: Omit<SourceHealthEntry, 'lastCheckedAt'>,
-): SourceHealthEntry {
-  const map = getSourceHealthMap(db);
+): Promise<SourceHealthEntry> {
+  const map = await getSourceHealthMap(db);
   const full: SourceHealthEntry = {
     ...entry,
     lastCheckedAt: new Date().toISOString(),
@@ -40,10 +40,11 @@ export function recordSourceHealth(
   map[sourceId] = full;
 
   const nowIso = new Date().toISOString();
-  db.prepare(
+  await db.run(
     `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-  ).run(HEALTH_KEY, JSON.stringify(map), nowIso);
+    [HEALTH_KEY, JSON.stringify(map), nowIso],
+  );
 
   return full;
 }

@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { requireAuth } from '../auth/middleware.js';
+import type { AppDb } from '../db/app-db.js';
 import {
   deleteSavedWord,
   exportSavedWordsCsv,
@@ -19,40 +19,40 @@ const SaveWordSchema = z.object({
   contextSentence: z.string().max(1000).nullable().optional(),
 });
 
-export function createSavedWordsRouter(appDb: DatabaseSync): Router {
+export function createSavedWordsRouter(appDb: AppDb): Router {
   const router = Router();
   router.use(requireAuth(appDb));
 
-  router.get('/', (_req, res) => {
-    res.json({ words: listSavedWords(appDb) });
+  router.get('/', async (_req, res) => {
+    res.json({ words: await listSavedWords(appDb) });
   });
 
-  router.get('/export.csv', (_req, res) => {
-    const csv = exportSavedWordsCsv(appDb);
+  router.get('/export.csv', async (_req, res) => {
+    const csv = await exportSavedWordsCsv(appDb);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="saved-words.csv"');
     res.send(csv);
   });
 
-  router.post('/', (req, res) => {
+  router.post('/', async (req, res) => {
     const parsed = SaveWordSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid word payload' });
       return;
     }
 
-    const word = saveWord(appDb, parsed.data);
+    const word = await saveWord(appDb, parsed.data);
     res.status(201).json(word);
   });
 
-  router.delete('/:id', (req, res) => {
+  router.delete('/:id', async (req, res) => {
     const id = Number.parseInt(req.params.id, 10);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'Invalid word ID' });
       return;
     }
 
-    const deleted = deleteSavedWord(appDb, id);
+    const deleted = await deleteSavedWord(appDb, id);
     if (!deleted) {
       res.status(404).json({ error: 'Saved word not found' });
       return;

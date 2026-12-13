@@ -1,16 +1,16 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { AppDb } from '../app-db.js';
 
 export interface Migration {
   id: number;
   name: string;
-  up: (db: DatabaseSync) => void;
+  up: (db: AppDb) => Promise<void>;
 }
 
 export const migration001Initial: Migration = {
   id: 1,
   name: '001_initial',
-  up(db: DatabaseSync): void {
-    db.exec(`
+  async up(db: AppDb): Promise<void> {
+    await db.execMultiple(`
       CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL,

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { createAndAnalyzeArticle, type ArticleDetail } from '../articles/service.js';
+import type { AppDb } from '../db/app-db.js';
 import type { AppSettings } from '../settings/schema.js';
 import { recordSourceHealth } from './health.js';
 import { sleep } from './http.js';
@@ -22,10 +23,10 @@ export function getEnabledImporters(settings: AppSettings): ArticleImporter[] {
   return list;
 }
 
-export function getExistingArticleUrls(appDb: DatabaseSync): Set<string> {
-  const rows = appDb
-    .prepare('SELECT url FROM articles WHERE url IS NOT NULL')
-    .all() as Array<{ url: string }>;
+export async function getExistingArticleUrls(appDb: AppDb): Promise<Set<string>> {
+  const rows = await appDb.queryAll<{ url: string }>(
+    'SELECT url FROM articles WHERE url IS NOT NULL',
+  );
   return new Set(rows.map((r) => r.url));
 }
 
@@ -35,7 +36,7 @@ export interface FetchRealArticlesResult {
 }
 
 export async function fetchRealArticles(
-  appDb: DatabaseSync,
+  appDb: AppDb,
   dictDb: DatabaseSync | null,
   settings: AppSettings,
   options: {
@@ -46,7 +47,7 @@ export async function fetchRealArticles(
   },
 ): Promise<FetchRealArticlesResult> {
   const importers = getEnabledImporters(settings);
-  const existingUrls = getExistingArticleUrls(appDb);
+  const existingUrls = await getExistingArticleUrls(appDb);
   const articles: ArticleDetail[] = [];
   const warnings: string[] = [];
   const delayMs = options.politeDelayMs ?? 300;
@@ -67,13 +68,12 @@ export async function fetchRealArticles(
         fetchImpl: options.fetchImpl,
       });
 
-      recordSourceHealth(appDb, importer.id, {
+      await recordSourceHealth(appDb, importer.id, {
         status: 'ok',
         lastError: null,
         itemCount: candidates.length,
       });
 
-      // Prefer unseen URLs matching user's selected categories first
       const unseen = candidates.filter((c) => !existingUrls.has(c.url));
       const preferred = [
         ...unseen.filter((c) => settings.categories.includes(c.category)),
@@ -92,7 +92,6 @@ export async function fetchRealArticles(
           const saved = await createAndAnalyzeArticle(appDb, dictDb, fetched);
           existingUrls.add(fetched.url);
           articles.push(saved);
-          // Move to next source for variety before taking a second from the same source
           if (importers.length > 1) {
             break;
           }
@@ -103,7 +102,7 @@ export async function fetchRealArticles(
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      recordSourceHealth(appDb, importer.id, {
+      await recordSourceHealth(appDb, importer.id, {
         status: 'warning',
         lastError: msg,
         itemCount: 0,

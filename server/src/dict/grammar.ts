@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
 import { isRomaji, toHiragana } from 'wanakana';
+import type { AppDb, SqlStatement } from '../db/app-db.js';
+
+const GRAMMAR_SEED_VERSION_KEY = 'grammar_seed_version';
+const GRAMMAR_SEED_VERSION = 'v1-65';
 
 export interface GrammarSeedItem {
   id: string;
@@ -61,16 +64,26 @@ function mapRow(row: GrammarRow): GrammarPoint {
 }
 
 export function resolveGrammarSeedPath(): string {
-  // Works from both server/src/dict/ and server/dist/dict/
   return path.resolve(import.meta.dirname, '../../data/grammar-seed.json');
 }
 
-export function seedGrammarPoints(db: DatabaseSync, seedPath = resolveGrammarSeedPath()): number {
+export async function seedGrammarPoints(
+  db: AppDb,
+  seedPath = resolveGrammarSeedPath(),
+): Promise<number> {
+  const existingVer = await db.queryOne<{ value: string }>(
+    'SELECT value FROM settings WHERE key = ?',
+    [GRAMMAR_SEED_VERSION_KEY],
+  );
+  if (existingVer?.value === GRAMMAR_SEED_VERSION) {
+    return getGrammarCount(db);
+  }
+
   const raw = fs.readFileSync(seedPath, 'utf8');
   const items = JSON.parse(raw) as GrammarSeedItem[];
   const nowIso = new Date().toISOString();
 
-  const stmt = db.prepare(`
+  const upsertSql = `
     INSERT INTO grammar_points (
       id, pattern, reading, level, meaning, formation, note, example_jp, example_en, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -84,44 +97,45 @@ export function seedGrammarPoints(db: DatabaseSync, seedPath = resolveGrammarSee
       example_jp = excluded.example_jp,
       example_en = excluded.example_en,
       updated_at = excluded.updated_at
-  `);
+  `;
 
-  db.exec('BEGIN');
-  try {
-    for (const item of items) {
-      stmt.run(
-        item.id,
-        item.pattern,
-        item.reading,
-        item.level,
-        item.meaning,
-        item.formation,
-        item.note,
-        item.exampleJp,
-        item.exampleEn,
-        nowIso,
-      );
-    }
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+  const statements: SqlStatement[] = items.map((item) => ({
+    sql: upsertSql,
+    args: [
+      item.id,
+      item.pattern,
+      item.reading,
+      item.level,
+      item.meaning,
+      item.formation,
+      item.note,
+      item.exampleJp,
+      item.exampleEn,
+      nowIso,
+    ],
+  }));
 
+  statements.push({
+    sql: `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    args: [GRAMMAR_SEED_VERSION_KEY, GRAMMAR_SEED_VERSION, nowIso],
+  });
+
+  await db.batch(statements);
   return items.length;
 }
 
-export function getGrammarCount(db: DatabaseSync): number {
-  const row = db.prepare('SELECT COUNT(*) AS count FROM grammar_points').get() as { count: number };
-  return Number(row.count || 0);
+export async function getGrammarCount(db: AppDb): Promise<number> {
+  const row = await db.queryOne<{ count: number }>('SELECT COUNT(*) AS count FROM grammar_points');
+  return Number(row?.count || 0);
 }
 
-export function searchGrammar(
-  db: DatabaseSync,
+export async function searchGrammar(
+  db: AppDb,
   query: string,
   level?: string,
   limit = 40,
-): GrammarPoint[] {
+): Promise<GrammarPoint[]> {
   const trimmed = query.trim();
   const normalizedLevel = level && /^N[1-5]$/.test(level) ? level : null;
 
@@ -129,11 +143,9 @@ export function searchGrammar(
     const sql = normalizedLevel
       ? 'SELECT * FROM grammar_points WHERE level = ? ORDER BY level DESC, reading ASC LIMIT ?'
       : 'SELECT * FROM grammar_points ORDER BY level DESC, reading ASC LIMIT ?';
-    const rows = (
-      normalizedLevel
-        ? db.prepare(sql).all(normalizedLevel, limit)
-        : db.prepare(sql).all(limit)
-    ) as unknown as GrammarRow[];
+    const rows = normalizedLevel
+      ? await db.queryAll<GrammarRow>(sql, [normalizedLevel, limit])
+      : await db.queryAll<GrammarRow>(sql, [limit]);
     return rows.map(mapRow);
   }
 
@@ -149,46 +161,40 @@ export function searchGrammar(
     where += ' AND level = ?';
     params.push(normalizedLevel);
   }
-  params.push(limit);
 
-  const rows = db
-    .prepare(
-      `SELECT * FROM grammar_points
-       WHERE ${where}
-       ORDER BY
-         CASE WHEN reading = ? OR pattern LIKE ? THEN 0 ELSE 1 END,
-         level DESC,
-         reading ASC
-       LIMIT ?`,
-    )
-    .all(
-      ...params.slice(0, -1),
-      kanaQuery || trimmed,
-      `%${kanaQuery || trimmed}%`,
-      limit,
-    ) as unknown as GrammarRow[];
+  const rows = await db.queryAll<GrammarRow>(
+    `SELECT * FROM grammar_points
+     WHERE ${where}
+     ORDER BY
+       CASE WHEN reading = ? OR pattern LIKE ? THEN 0 ELSE 1 END,
+       level DESC,
+       reading ASC
+     LIMIT ?`,
+    [...params, kanaQuery || trimmed, `%${kanaQuery || trimmed}%`, limit],
+  );
 
   return rows.map(mapRow);
 }
 
-export function getGrammarById(db: DatabaseSync, id: string): GrammarDetail | null {
-  const row = db
-    .prepare('SELECT * FROM grammar_points WHERE id = ?')
-    .get(id) as unknown as GrammarRow | undefined;
+export async function getGrammarById(db: AppDb, id: string): Promise<GrammarDetail | null> {
+  const row = await db.queryOne<GrammarRow>('SELECT * FROM grammar_points WHERE id = ?', [id]);
   if (!row) {
     return null;
   }
 
-  const exampleRows = db
-    .prepare(
-      `SELECT ag.article_id, a.title AS article_title, ag.sentence
-       FROM article_grammar ag
-       JOIN articles a ON a.id = ag.article_id
-       WHERE ag.grammar_point_id = ?
-       ORDER BY ag.id DESC
-       LIMIT 10`,
-    )
-    .all(id) as Array<{ article_id: number; article_title: string; sentence: string }>;
+  const exampleRows = await db.queryAll<{
+    article_id: number;
+    article_title: string;
+    sentence: string;
+  }>(
+    `SELECT ag.article_id, a.title AS article_title, ag.sentence
+     FROM article_grammar ag
+     JOIN articles a ON a.id = ag.article_id
+     WHERE ag.grammar_point_id = ?
+     ORDER BY ag.id DESC
+     LIMIT 10`,
+    [id],
+  );
 
   return {
     ...mapRow(row),

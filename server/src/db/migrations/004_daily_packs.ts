@@ -1,11 +1,11 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { AppDb } from '../app-db.js';
 import type { Migration } from './001_initial.js';
 
 export const migration004DailyPacks: Migration = {
   id: 4,
   name: '004_daily_packs',
-  up(db: DatabaseSync): void {
-    db.exec(`
+  async up(db: AppDb): Promise<void> {
+    await db.execMultiple(`
       CREATE TABLE IF NOT EXISTS daily_packs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         pack_date TEXT NOT NULL UNIQUE,

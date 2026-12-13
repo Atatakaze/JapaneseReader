@@ -1,6 +1,5 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import type { AppConfig } from '../config.js';
+import { LocalSqliteAppDb, TursoAppDb, type AppDb } from './app-db.js';
 import { migration001Initial, type Migration } from './migrations/001_initial.js';
 import { migration002Grammar } from './migrations/002_grammar.js';
 import { migration003Articles } from './migrations/003_articles.js';
@@ -15,20 +14,22 @@ const MIGRATIONS: Migration[] = [
   migration005Chat,
 ];
 
-export function openDatabase(dbPath: string): DatabaseSync {
-  if (dbPath !== ':memory:') {
-    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-  }
+export async function openAppDatabase(
+  config: Pick<AppConfig, 'dbPath' | 'tursoDatabaseUrl' | 'tursoAuthToken'>,
+): Promise<AppDb> {
+  const db: AppDb = config.tursoDatabaseUrl
+    ? new TursoAppDb({
+        url: config.tursoDatabaseUrl,
+        authToken: config.tursoAuthToken,
+      })
+    : new LocalSqliteAppDb(config.dbPath);
 
-  const db = new DatabaseSync(dbPath);
-  db.exec('PRAGMA journal_mode = WAL;');
-  db.exec('PRAGMA foreign_keys = ON;');
-  runMigrations(db);
+  await runMigrations(db);
   return db;
 }
 
-export function runMigrations(db: DatabaseSync): void {
-  db.exec(`
+export async function runMigrations(db: AppDb): Promise<void> {
+  await db.execMultiple(`
     CREATE TABLE IF NOT EXISTS _migrations (
       id INTEGER PRIMARY KEY,
       name TEXT NOT NULL,
@@ -36,26 +37,19 @@ export function runMigrations(db: DatabaseSync): void {
     );
   `);
 
-  const rows = db.prepare('SELECT id FROM _migrations').all() as Array<{ id: number }>;
-  const applied = new Set(rows.map((r) => r.id));
+  const rows = await db.queryAll<{ id: number }>('SELECT id FROM _migrations');
+  const applied = new Set(rows.map((r) => Number(r.id)));
 
   for (const migration of MIGRATIONS) {
     if (applied.has(migration.id)) {
       continue;
     }
 
-    db.exec('BEGIN');
-    try {
-      migration.up(db);
-      db.prepare('INSERT INTO _migrations (id, name, applied_at) VALUES (?, ?, ?)').run(
-        migration.id,
-        migration.name,
-        new Date().toISOString(),
-      );
-      db.exec('COMMIT');
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
+    await migration.up(db);
+    await db.run('INSERT INTO _migrations (id, name, applied_at) VALUES (?, ?, ?)', [
+      migration.id,
+      migration.name,
+      new Date().toISOString(),
+    ]);
   }
 }

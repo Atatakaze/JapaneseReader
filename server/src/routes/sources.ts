@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { requireAuth } from '../auth/middleware.js';
+import type { AppDb } from '../db/app-db.js';
 import type { DictContext } from '../dict/importer.js';
 import { getSettings } from '../settings/service.js';
 import { getSourceHealthMap, recordSourceHealth } from '../sources/health.js';
@@ -25,15 +25,15 @@ const ImportNowSchema = z.object({
 });
 
 export function createSourcesRouter(
-  appDb: DatabaseSync,
+  appDb: AppDb,
   dictCtx: DictContext,
   fetchImpl?: FetchLike,
 ): Router {
   const router = Router();
   router.use(requireAuth(appDb));
 
-  router.get('/status', (_req, res) => {
-    res.json({ health: getSourceHealthMap(appDb) });
+  router.get('/status', async (_req, res) => {
+    res.json({ health: await getSourceHealthMap(appDb) });
   });
 
   router.post('/test', async (req, res) => {
@@ -43,7 +43,7 @@ export function createSourcesRouter(
       return;
     }
 
-    const settings = getSettings(appDb);
+    const settings = await getSettings(appDb);
     let importer: ArticleImporter;
 
     if (parsed.data.source === 'yomimaru') {
@@ -79,7 +79,7 @@ export function createSourcesRouter(
         limit: 5,
         fetchImpl,
       });
-      const health = recordSourceHealth(appDb, importer.id, {
+      const health = await recordSourceHealth(appDb, importer.id, {
         status: 'ok',
         lastError: null,
         itemCount: items.length,
@@ -93,7 +93,7 @@ export function createSourcesRouter(
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      const health = recordSourceHealth(appDb, importer.id, {
+      const health = await recordSourceHealth(appDb, importer.id, {
         status: 'warning',
         lastError: msg,
         itemCount: 0,
@@ -116,7 +116,7 @@ export function createSourcesRouter(
       return;
     }
 
-    const settings = getSettings(appDb);
+    const settings = await getSettings(appDb);
     const result = await fetchRealArticles(appDb, dictCtx.db, settings, {
       count: parsed.data.count ?? 1,
       fetchImpl,

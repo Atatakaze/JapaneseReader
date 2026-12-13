@@ -1,11 +1,14 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { ApiConfigService } from './api-config.service';
 import type { DailyPackDetail, PackEstimate, PackProgressEvent } from './models';
+import { buildAuthHeaders } from './session-store';
 
 @Injectable({ providedIn: 'root' })
 export class PacksService {
   private readonly http = inject(HttpClient);
+  private readonly apiConfig = inject(ApiConfigService);
 
   async getToday(): Promise<{ date: string; pack: DailyPackDetail | null }> {
     return firstValueFrom(
@@ -21,13 +24,12 @@ export class PacksService {
     mode: 'replace' | 'add-one',
     onProgress: (ev: PackProgressEvent) => void,
   ): Promise<DailyPackDetail> {
-    const res = await fetch('/api/packs/generate', {
+    const res = await fetch(this.apiConfig.apiUrl('/api/packs/generate'), {
       method: 'POST',
-      headers: {
+      headers: buildAuthHeaders({
         'Content-Type': 'application/json',
         Accept: 'text/event-stream',
-      },
-      credentials: 'same-origin',
+      }),
       body: JSON.stringify({ mode }),
     });
 

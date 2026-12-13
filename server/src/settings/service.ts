@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { AppDb } from '../db/app-db.js';
 import {
   AppSettingsSchema,
   DEFAULT_SETTINGS,
@@ -10,19 +10,20 @@ import {
 const SETTINGS_KEY = 'app_settings';
 const API_KEY_SETTING = 'gemini_api_key';
 
-function getSettingValue(db: DatabaseSync, key: string): string | null {
-  const row = db
-    .prepare('SELECT value FROM settings WHERE key = ?')
-    .get(key) as { value: string } | undefined;
+async function getSettingValue(db: AppDb, key: string): Promise<string | null> {
+  const row = await db.queryOne<{ value: string }>('SELECT value FROM settings WHERE key = ?', [
+    key,
+  ]);
   return row ? row.value : null;
 }
 
-function setSettingValue(db: DatabaseSync, key: string, value: string): void {
+async function setSettingValue(db: AppDb, key: string, value: string): Promise<void> {
   const nowIso = new Date().toISOString();
-  db.prepare(
+  await db.run(
     `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-  ).run(key, value, nowIso);
+    [key, value, nowIso],
+  );
 }
 
 export function maskApiKey(key: string): string {
@@ -33,11 +34,16 @@ export function maskApiKey(key: string): string {
   return `${trimmed.slice(0, 4)}...${trimmed.slice(-4)}`;
 }
 
-export function getEffectiveApiKey(
-  db: DatabaseSync,
+export async function getEffectiveApiKey(
+  db: AppDb,
   geminiApiKeyEnv: string,
-): { key: string | null; source: 'settings' | 'env' | 'none' } {
-  const stored = (getSettingValue(db, API_KEY_SETTING) || '').trim();
+  sessionApiKey?: string,
+): Promise<{ key: string | null; source: 'session' | 'settings' | 'env' | 'none' }> {
+  const fromSession = (sessionApiKey || '').trim();
+  if (fromSession) {
+    return { key: fromSession, source: 'session' };
+  }
+  const stored = ((await getSettingValue(db, API_KEY_SETTING)) || '').trim();
   if (stored) {
     return { key: stored, source: 'settings' };
   }
@@ -48,8 +54,8 @@ export function getEffectiveApiKey(
   return { key: null, source: 'none' };
 }
 
-export function getSettings(db: DatabaseSync): AppSettings {
-  const raw = getSettingValue(db, SETTINGS_KEY);
+export async function getSettings(db: AppDb): Promise<AppSettings> {
+  const raw = await getSettingValue(db, SETTINGS_KEY);
   if (!raw) {
     return structuredClone(DEFAULT_SETTINGS);
   }
@@ -84,9 +90,13 @@ export function getSettings(db: DatabaseSync): AppSettings {
   }
 }
 
-export function getPublicSettings(db: DatabaseSync, geminiApiKeyEnv: string): PublicSettings {
-  const settings = getSettings(db);
-  const { key, source } = getEffectiveApiKey(db, geminiApiKeyEnv);
+export async function getPublicSettings(
+  db: AppDb,
+  geminiApiKeyEnv: string,
+  sessionApiKey?: string,
+): Promise<PublicSettings> {
+  const settings = await getSettings(db);
+  const { key, source } = await getEffectiveApiKey(db, geminiApiKeyEnv, sessionApiKey);
   return {
     ...settings,
     gemini: {
@@ -98,11 +108,12 @@ export function getPublicSettings(db: DatabaseSync, geminiApiKeyEnv: string): Pu
   };
 }
 
-export function updateSettings(
-  db: DatabaseSync,
+export async function updateSettings(
+  db: AppDb,
   rawPatch: unknown,
   geminiApiKeyEnv: string,
-): { ok: true; settings: PublicSettings } | { ok: false; error: string } {
+  sessionApiKey?: string,
+): Promise<{ ok: true; settings: PublicSettings } | { ok: false; error: string }> {
   const parsed = UpdateSettingsSchema.safeParse(rawPatch);
   if (!parsed.success) {
     return {
@@ -112,7 +123,7 @@ export function updateSettings(
   }
 
   const patch = parsed.data;
-  const current = getSettings(db);
+  const current = await getSettings(db);
 
   const nextGeminiPatch = patch.gemini ? { ...patch.gemini } : undefined;
   let apiKeyPatch: string | undefined;
@@ -150,19 +161,19 @@ export function updateSettings(
     };
   }
 
-  setSettingValue(db, SETTINGS_KEY, JSON.stringify(validated.data));
+  await setSettingValue(db, SETTINGS_KEY, JSON.stringify(validated.data));
 
   if (apiKeyPatch !== undefined) {
     const trimmed = apiKeyPatch.trim();
     if (trimmed === '') {
-      db.prepare('DELETE FROM settings WHERE key = ?').run(API_KEY_SETTING);
+      await db.run('DELETE FROM settings WHERE key = ?', [API_KEY_SETTING]);
     } else {
-      setSettingValue(db, API_KEY_SETTING, trimmed);
+      await setSettingValue(db, API_KEY_SETTING, trimmed);
     }
   }
 
   return {
     ok: true,
-    settings: getPublicSettings(db, geminiApiKeyEnv),
+    settings: await getPublicSettings(db, geminiApiKeyEnv, sessionApiKey),
   };
 }

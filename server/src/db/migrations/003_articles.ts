@@ -1,11 +1,11 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { AppDb } from '../app-db.js';
 import type { Migration } from './001_initial.js';
 
 export const migration003Articles: Migration = {
   id: 3,
   name: '003_articles',
-  up(db: DatabaseSync): void {
-    db.exec(`
+  async up(db: AppDb): Promise<void> {
+    await db.execMultiple(`
       CREATE TABLE IF NOT EXISTS articles (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         title TEXT NOT NULL,

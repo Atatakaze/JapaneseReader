@@ -279,7 +279,13 @@ interface SourceHealthEntry {
               <div class="api-status-row">
                 <span>
                   API key status:
-                  @if (settingsService.settings()?.gemini?.hasApiKey) {
+                  @if (settingsService.settings()?.gemini?.apiKeySource === 'session') {
+                    <strong>
+                      Active from current session ({{
+                        settingsService.settings()?.gemini?.apiKeyPreview
+                      }} — not stored on server)
+                    </strong>
+                  } @else if (settingsService.settings()?.gemini?.hasApiKey) {
                     <strong>
                       Configured via {{ settingsService.settings()?.gemini?.apiKeySource }} ({{
                         settingsService.settings()?.gemini?.apiKeyPreview
@@ -400,20 +406,23 @@ interface SourceHealthEntry {
           <!-- Security -->
           <mat-card appearance="outlined">
             <mat-card-header>
-              <mat-card-title>Security — Change Password</mat-card-title>
+              <mat-card-title>Security — Rotate Gemini API Key</mat-card-title>
+              <mat-card-subtitle>
+                Update your login credential hash if you regenerate your key in Google AI Studio.
+              </mat-card-subtitle>
             </mat-card-header>
             <mat-card-content class="card-stack">
               <div class="row-3">
                 <mat-form-field appearance="outline">
-                  <mat-label>Current Password</mat-label>
+                  <mat-label>Current Gemini API Key</mat-label>
                   <input matInput type="password" [(ngModel)]="currentPassword" />
                 </mat-form-field>
                 <mat-form-field appearance="outline">
-                  <mat-label>New Password</mat-label>
+                  <mat-label>New Gemini API Key</mat-label>
                   <input matInput type="password" [(ngModel)]="newPassword" />
                 </mat-form-field>
                 <mat-form-field appearance="outline">
-                  <mat-label>Confirm New Password</mat-label>
+                  <mat-label>Confirm New Key</mat-label>
                   <input matInput type="password" [(ngModel)]="confirmNewPassword" />
                 </mat-form-field>
               </div>
@@ -432,7 +441,7 @@ interface SourceHealthEntry {
                   [disabled]="changingPw()"
                   (click)="changePassword()"
                 >
-                  {{ changingPw() ? 'Updating...' : 'Update Password' }}
+                  {{ changingPw() ? 'Updating...' : 'Rotate API Key' }}
                 </button>
               </div>
             </mat-card-content>
@@ -880,13 +889,14 @@ export class SettingsComponent implements OnInit {
 
     this.changingPw.set(true);
     try {
-      await this.authService.changePassword(this.currentPassword, this.newPassword);
+      await this.authService.rotateKey(this.currentPassword, this.newPassword);
       this.currentPassword = '';
       this.newPassword = '';
       this.confirmNewPassword = '';
-      this.pwMessage.set('Password updated.');
+      await this.settingsService.load();
+      this.pwMessage.set('Gemini API key rotated. Update it in iPhone Keychain on next login.');
     } catch (err) {
-      this.pwError.set(this.extractError(err, 'Failed to update password.'));
+      this.pwError.set(this.extractError(err, 'Failed to rotate Gemini API key.'));
     } finally {
       this.changingPw.set(false);
     }

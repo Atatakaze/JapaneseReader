@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import cookieParser from 'cookie-parser';
-import express, { type Express } from 'express';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
-import type { DatabaseSync } from 'node:sqlite';
-import { initPasswordFromEnv } from './auth/session.js';
+import { initCredentialsFromEnv, resetAuthIfRequested } from './auth/session.js';
 import { loadConfig, type AppConfig } from './config.js';
-import { openDatabase } from './db/database.js';
+import type { AppDb } from './db/app-db.js';
+import { openAppDatabase } from './db/database.js';
 import { seedGrammarPoints } from './dict/grammar.js';
 import { createDictContext, type DictContext } from './dict/importer.js';
 import { GeminiService, type GeminiTransport } from './gemini/client.js';
@@ -29,18 +29,49 @@ export interface CreateAppOptions extends Partial<AppConfig> {
 
 export interface AppInstance {
   app: Express;
-  db: DatabaseSync;
+  db: AppDb;
   dictCtx: DictContext;
   gemini: GeminiService;
   config: AppConfig;
 }
 
-export function createApp(overrides: CreateAppOptions = {}): AppInstance {
+function createCorsMiddleware(allowedOrigins: string[]) {
+  const allowSet = new Set(allowedOrigins.map((o) => o.replace(/\/+$/, '')));
+
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const origin = req.headers.origin?.replace(/\/+$/, '');
+    if (origin && allowSet.has(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization, X-Gemini-Key, Accept',
+      );
+      res.setHeader('Access-Control-Max-Age', '86400');
+    }
+
+    if (req.method === 'OPTIONS') {
+      if (!origin || allowSet.has(origin)) {
+        res.status(204).end();
+        return;
+      }
+      res.status(403).json({ error: 'Origin not allowed' });
+      return;
+    }
+
+    next();
+  };
+}
+
+export async function createApp(overrides: CreateAppOptions = {}): Promise<AppInstance> {
   const { fetchImpl, geminiTransport, geminiRetryBaseDelayMs, ...configOverrides } = overrides;
   const config: AppConfig = { ...loadConfig(), ...configOverrides };
-  const db = openDatabase(config.dbPath);
-  seedGrammarPoints(db);
-  initPasswordFromEnv(db, config.appPasswordEnv);
+  const db = await openAppDatabase(config);
+  await seedGrammarPoints(db);
+  await resetAuthIfRequested(db, config.resetAuth);
+  await initCredentialsFromEnv(db, config.appUsernameEnv, config.appPasswordEnv);
 
   const dictCtx = createDictContext(config.dictDbPath);
   const gemini = new GeminiService(
@@ -58,13 +89,15 @@ export function createApp(overrides: CreateAppOptions = {}): AppInstance {
   app.use(
     helmet({
       contentSecurityPolicy: false,
+      crossOriginResourcePolicy: false,
     }),
   );
+  app.use(createCorsMiddleware(config.allowedOrigins));
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
 
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', version: '0.1.0' });
+    res.json({ status: 'ok', version: '0.2.0', dbDriver: db.driver });
   });
 
   app.use('/api/auth', createAuthRouter(db, config));
@@ -83,6 +116,14 @@ export function createApp(overrides: CreateAppOptions = {}): AppInstance {
       res.sendFile(path.join(config.staticDir, 'index.html'));
     });
   }
+
+  // Global JSON error handler (catches async Express 5 errors cleanly without leaking headers/keys)
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const message = err instanceof Error ? err.message : 'Internal server error';
+    if (!res.headersSent) {
+      res.status(500).json({ error: message });
+    }
+  });
 
   return { app, db, dictCtx, gemini, config };
 }

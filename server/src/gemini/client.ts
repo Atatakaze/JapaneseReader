@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
-import type { DatabaseSync } from 'node:sqlite';
+import type { AppDb } from '../db/app-db.js';
 import type { AppSettings, ModelPrice } from '../settings/schema.js';
 import { getEffectiveApiKey, getSettings } from '../settings/service.js';
 import { getUsageSummary, usdToTwd } from '../usage/service.js';
@@ -34,7 +34,7 @@ export class BudgetExceededError extends Error {
 export class MissingApiKeyError extends Error {
   readonly code = 'MISSING_API_KEY';
   constructor() {
-    super('Gemini API key is not configured. Add it in Settings or .env (GEMINI_API_KEY).');
+    super('Gemini API key is missing. Sign in with your Gemini API key or configure it in Settings.');
     this.name = 'MissingApiKeyError';
   }
 }
@@ -87,7 +87,8 @@ export const defaultGeminiTransport: GeminiTransport = async (params) => {
 
 function isRetryableGeminiError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
-  const status = (err as { status?: number; statusCode?: number }).status ??
+  const status =
+    (err as { status?: number; statusCode?: number }).status ??
     (err as { statusCode?: number }).statusCode;
   if (typeof status === 'number') {
     return status === 429 || status >= 500;
@@ -103,20 +104,23 @@ async function sleep(ms: number): Promise<void> {
 
 export class GeminiService {
   constructor(
-    private readonly db: DatabaseSync,
+    private readonly db: AppDb,
     private readonly geminiApiKeyEnv: string,
     private readonly transport: GeminiTransport = defaultGeminiTransport,
     private readonly retryBaseDelayMs: number = 500,
   ) {}
 
-  assertWithinBudget(estimatedInputTokens: number, estimatedOutputTokens: number): void {
-    const settings = getSettings(this.db);
+  async assertWithinBudget(
+    estimatedInputTokens: number,
+    estimatedOutputTokens: number,
+  ): Promise<void> {
+    const settings = await getSettings(this.db);
     const budgetTwd = settings.gemini.monthlyBudgetTwd;
     if (budgetTwd <= 0) {
       return;
     }
 
-    const summary = getUsageSummary(this.db, settings);
+    const summary = await getUsageSummary(this.db, settings);
     const estUsd = calculateCostUsd(
       settings.gemini.model,
       estimatedInputTokens,
@@ -133,21 +137,19 @@ export class GeminiService {
     }
   }
 
-  private logUsage(
+  private async logUsage(
     purpose: GeminiPurpose,
     model: string,
     inputTokens: number,
     outputTokens: number,
     thinkingTokens: number,
     costUsd: number,
-  ): void {
-    this.db
-      .prepare(
-        `INSERT INTO gemini_usage (
-           created_at, purpose, model, input_tokens, output_tokens, thinking_tokens, cost_usd
-         ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
+  ): Promise<void> {
+    await this.db.run(
+      `INSERT INTO gemini_usage (
+         created_at, purpose, model, input_tokens, output_tokens, thinking_tokens, cost_usd
+       ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
         new Date().toISOString(),
         purpose,
         model,
@@ -155,7 +157,8 @@ export class GeminiService {
         outputTokens,
         thinkingTokens,
         costUsd,
-      );
+      ],
+    );
   }
 
   async generateText(params: {
@@ -165,16 +168,21 @@ export class GeminiService {
     jsonSchema?: Record<string, unknown>;
     estimatedInputTokens?: number;
     estimatedOutputTokens?: number;
+    apiKeyOverride?: string;
   }): Promise<GeminiRawCallResult & { costUsd: number }> {
-    const settings = getSettings(this.db);
-    const { key } = getEffectiveApiKey(this.db, this.geminiApiKeyEnv);
+    const settings = await getSettings(this.db);
+    const { key } = await getEffectiveApiKey(
+      this.db,
+      this.geminiApiKeyEnv,
+      params.apiKeyOverride,
+    );
     if (!key) {
       throw new MissingApiKeyError();
     }
 
     const estIn = params.estimatedInputTokens ?? Math.max(200, Math.ceil(params.input.length / 2));
     const estOut = params.estimatedOutputTokens ?? 1200;
-    this.assertWithinBudget(estIn, estOut);
+    await this.assertWithinBudget(estIn, estOut);
 
     const model = settings.gemini.model;
     let lastError: unknown;
@@ -196,7 +204,7 @@ export class GeminiService {
           result.thinkingTokens,
           settings,
         );
-        this.logUsage(
+        await this.logUsage(
           params.purpose,
           model,
           result.inputTokens,
@@ -225,6 +233,7 @@ export class GeminiService {
     jsonSchema: Record<string, unknown>;
     estimatedInputTokens?: number;
     estimatedOutputTokens?: number;
+    apiKeyOverride?: string;
   }): Promise<{ data: T; costUsd: number }> {
     let lastErr: unknown;
     for (let attempt = 0; attempt < 2; attempt += 1) {

@@ -83,7 +83,7 @@ export type UpdateSettingsPatch = z.infer<typeof UpdateSettingsSchema>;
 
 export interface PublicGeminiSettings extends z.infer<typeof GeminiSettingsSchema> {
   hasApiKey: boolean;
-  apiKeySource: 'settings' | 'env' | 'none';
+  apiKeySource: 'session' | 'settings' | 'env' | 'none';
   apiKeyPreview: string | null;
 }
 

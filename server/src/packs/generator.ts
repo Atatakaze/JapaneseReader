@@ -5,6 +5,7 @@ import {
   type ArticleDetail,
   type ArticleSummary,
 } from '../articles/service.js';
+import type { AppDb, SqlStatement } from '../db/app-db.js';
 import { searchGrammar } from '../dict/grammar.js';
 import { lookupWordByTerm } from '../dict/search.js';
 import {
@@ -84,19 +85,17 @@ export function getLocalDateString(now: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
-export function estimatePackGeneration(
-  appDb: DatabaseSync,
+export async function estimatePackGeneration(
+  appDb: AppDb,
   settings: AppSettings,
   geminiApiKeyEnv: string,
-  overrides?: { realCount?: number; llmCount?: number; songCount?: number },
-): PackEstimate {
+  overrides?: { realCount?: number; llmCount?: number; songCount?: number; sessionApiKey?: string },
+): Promise<PackEstimate> {
   const realCount = overrides?.realCount ?? settings.dailyPack.realCount;
   const llmCount = overrides?.llmCount ?? settings.dailyPack.llmCount;
   const songCount = overrides?.songCount ?? settings.dailyPack.songCount;
   const vocabCount = settings.dailyPack.vocabCount;
 
-  // Each LLM article ~ 900 input + 1400 output tokens
-  // Each grammar-detection call ~ 1200 input + 350 output tokens
   const totalArticles = realCount + llmCount;
   const plannedGeminiCalls = llmCount + (llmCount > 0 ? totalArticles : 0);
   const estimatedInputTokens = llmCount * 900 + (llmCount > 0 ? totalArticles * 1200 : 0);
@@ -111,11 +110,11 @@ export function estimatePackGeneration(
     settings,
   );
   const estimatedCostTwd = usdToTwd(estimatedCostUsd, settings.gemini.usdToTwd);
-  const usage = getUsageSummary(appDb, settings);
+  const usage = await getUsageSummary(appDb, settings);
   const withinBudget =
     settings.gemini.monthlyBudgetTwd <= 0 ||
     usage.monthCostTwd + estimatedCostTwd <= settings.gemini.monthlyBudgetTwd;
-  const { key } = getEffectiveApiKey(appDb, geminiApiKeyEnv);
+  const { key } = await getEffectiveApiKey(appDb, geminiApiKeyEnv, overrides?.sessionApiKey);
 
   return {
     model: settings.gemini.model,
@@ -137,36 +136,26 @@ export function estimatePackGeneration(
   };
 }
 
-export function getPackByDate(appDb: DatabaseSync, packDate: string): DailyPackDetail | null {
-  const row = appDb
-    .prepare('SELECT * FROM daily_packs WHERE pack_date = ?')
-    .get(packDate) as
-    | {
-        id: number;
-        pack_date: string;
-        level: string;
-        status: string;
-        warnings_json: string;
-        vocab_json: string;
-        grammar_json: string;
-        created_at: string;
-        updated_at: string;
-      }
-    | undefined;
+export async function getPackByDate(
+  appDb: AppDb,
+  packDate: string,
+): Promise<DailyPackDetail | null> {
+  const row = await appDb.queryOne<{
+    id: number;
+    pack_date: string;
+    level: string;
+    status: string;
+    warnings_json: string;
+    vocab_json: string;
+    created_at: string;
+    updated_at: string;
+  }>('SELECT * FROM daily_packs WHERE pack_date = ?', [packDate]);
 
   if (!row) {
     return null;
   }
 
-  const articleRows = appDb
-    .prepare(
-      `SELECT a.*
-       FROM daily_pack_articles dpa
-       JOIN articles a ON a.id = dpa.article_id
-       WHERE dpa.pack_id = ?
-       ORDER BY dpa.position ASC`,
-    )
-    .all(row.id) as Array<{
+  const articleRows = await appDb.queryAll<{
     id: number;
     title: string;
     source: string;
@@ -178,7 +167,14 @@ export function getPackByDate(appDb: DatabaseSync, packDate: string): DailyPackD
     is_read: number;
     published_at: string | null;
     created_at: string;
-  }>;
+  }>(
+    `SELECT a.*
+     FROM daily_pack_articles dpa
+     JOIN articles a ON a.id = dpa.article_id
+     WHERE dpa.pack_id = ?
+     ORDER BY dpa.position ASC`,
+    [Number(row.id)],
+  );
 
   return {
     id: Number(row.id),
@@ -235,13 +231,18 @@ const ARTICLE_JSON_SCHEMA: Record<string, unknown> = {
 function selectPackVocabulary(
   articles: ArticleDetail[],
   dictDb: DatabaseSync | null,
-  llmVocabHints: Array<{ word: string; reading: string; meaning: string; articleId: number; articleTitle: string }>,
+  llmVocabHints: Array<{
+    word: string;
+    reading: string;
+    meaning: string;
+    articleId: number;
+    articleTitle: string;
+  }>,
   limit: number,
 ): PackVocabItem[] {
   const picked: PackVocabItem[] = [];
   const seen = new Set<string>();
 
-  // 1. Prioritize LLM target vocabulary hints first
   for (const hint of llmVocabHints) {
     if (picked.length >= limit) break;
     const key = hint.word.trim();
@@ -264,7 +265,6 @@ function selectPackVocabulary(
     });
   }
 
-  // 2. Fill remaining slots from tokenized nouns/verbs/adjectives containing kanji
   const kanjiRe = /[\u4E00-\u9FFF]/;
   for (const art of articles) {
     for (const tok of art.tokens) {
@@ -273,7 +273,9 @@ function selectPackVocabulary(
       if (!kanjiRe.test(tok.dictForm) || tok.dictForm.length < 2) continue;
       if (seen.has(tok.dictForm)) continue;
 
-      const dictHit = dictDb ? lookupWordByTerm(dictDb, tok.dictForm, tok.reading ?? undefined) : null;
+      const dictHit = dictDb
+        ? lookupWordByTerm(dictDb, tok.dictForm, tok.reading ?? undefined)
+        : null;
       const meaning =
         dictHit?.senses
           .slice(0, 2)
@@ -296,7 +298,7 @@ function selectPackVocabulary(
 }
 
 export async function generateDailyPack(
-  appDb: DatabaseSync,
+  appDb: AppDb,
   dictDb: DatabaseSync | null,
   gemini: GeminiService,
   settings: AppSettings,
@@ -304,6 +306,7 @@ export async function generateDailyPack(
     packDate?: string;
     mode?: 'replace' | 'add-one';
     fetchImpl?: FetchLike;
+    sessionApiKey?: string;
     onProgress?: (ev: PackProgressEvent) => void;
   } = {},
 ): Promise<DailyPackDetail> {
@@ -315,12 +318,12 @@ export async function generateDailyPack(
   const llmTarget = mode === 'add-one' ? 1 : settings.dailyPack.llmCount;
   const songTarget = mode === 'add-one' ? 0 : settings.dailyPack.songCount;
 
-  const existingPack = mode === 'add-one' ? getPackByDate(appDb, packDate) : null;
+  const existingPack = mode === 'add-one' ? await getPackByDate(appDb, packDate) : null;
   const collectedArticles: ArticleDetail[] = [];
 
   if (existingPack) {
     for (const a of existingPack.articles) {
-      const detail = getArticleDetail(appDb, a.id);
+      const detail = await getArticleDetail(appDb, a.id);
       if (detail) collectedArticles.push(detail);
     }
   }
@@ -334,7 +337,6 @@ export async function generateDailyPack(
     articleTitle: string;
   }> = [];
 
-  // Step 1: Fetch real articles (0 Gemini cost)
   if (realTarget > 0) {
     emit({
       step: 'real',
@@ -346,8 +348,7 @@ export async function generateDailyPack(
       count: realTarget,
       fetchImpl: options.fetchImpl,
       politeDelayMs: options.fetchImpl ? 0 : 300,
-      onStep: (message) =>
-        emit({ step: 'real', status: 'running', message, progress: 25 }),
+      onStep: (message) => emit({ step: 'real', status: 'running', message, progress: 25 }),
     });
     collectedArticles.push(...realResult.articles);
     warnings.push(...realResult.warnings);
@@ -359,7 +360,6 @@ export async function generateDailyPack(
     });
   }
 
-  // Step 1b: Fetch random Japanese song lyrics from favorite artists (0 Gemini cost)
   if (songTarget > 0) {
     emit({
       step: 'songs',
@@ -371,8 +371,7 @@ export async function generateDailyPack(
       count: songTarget,
       fetchImpl: options.fetchImpl,
       politeDelayMs: options.fetchImpl ? 0 : 300,
-      onStep: (message) =>
-        emit({ step: 'songs', status: 'running', message, progress: 37 }),
+      onStep: (message) => emit({ step: 'songs', status: 'running', message, progress: 37 }),
     });
     collectedArticles.push(...songResult.articles);
     warnings.push(...songResult.warnings);
@@ -384,12 +383,11 @@ export async function generateDailyPack(
     });
   }
 
-  // Step 2: Generate LLM articles with Gemini
   if (llmTarget > 0) {
-    const recentSaved = listSavedWords(appDb)
+    const recentSaved = (await listSavedWords(appDb))
       .slice(0, 5)
       .map((w) => `${w.headword} (${w.reading})`);
-    const grammarHints = searchGrammar(appDb, '', settings.level, 6).map((g) => g.pattern);
+    const grammarHints = (await searchGrammar(appDb, '', settings.level, 6)).map((g) => g.pattern);
 
     for (let i = 0; i < llmTarget; i += 1) {
       const category = settings.categories[i % settings.categories.length] || 'daily-life';
@@ -426,6 +424,7 @@ export async function generateDailyPack(
           jsonSchema: ARTICLE_JSON_SCHEMA,
           estimatedInputTokens: 900,
           estimatedOutputTokens: 1400,
+          apiKeyOverride: options.sessionApiKey,
         });
 
         const saved = await createAndAnalyzeArticle(appDb, dictDb, {
@@ -471,7 +470,6 @@ export async function generateDailyPack(
     }
   }
 
-  // Step 3: Select vocabulary and save pack
   emit({
     step: 'assemble',
     status: 'running',
@@ -489,54 +487,50 @@ export async function generateDailyPack(
   const nowIso = new Date().toISOString();
   const status = warnings.length > 0 && collectedArticles.length === 0 ? 'failed' : 'complete';
 
-  appDb.exec('BEGIN');
-  try {
-    appDb
-      .prepare(
-        `INSERT INTO daily_packs (
-           pack_date, level, status, warnings_json, vocab_json, grammar_json, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(pack_date) DO UPDATE SET
-           level = excluded.level,
-           status = excluded.status,
-           warnings_json = excluded.warnings_json,
-           vocab_json = excluded.vocab_json,
-           grammar_json = excluded.grammar_json,
-           updated_at = excluded.updated_at`,
-      )
-      .run(
-        packDate,
-        settings.level,
-        status,
-        JSON.stringify(warnings),
-        JSON.stringify(vocab),
-        '[]',
-        nowIso,
-        nowIso,
-      );
+  await appDb.run(
+    `INSERT INTO daily_packs (
+       pack_date, level, status, warnings_json, vocab_json, grammar_json, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(pack_date) DO UPDATE SET
+       level = excluded.level,
+       status = excluded.status,
+       warnings_json = excluded.warnings_json,
+       vocab_json = excluded.vocab_json,
+       grammar_json = excluded.grammar_json,
+       updated_at = excluded.updated_at`,
+    [
+      packDate,
+      settings.level,
+      status,
+      JSON.stringify(warnings),
+      JSON.stringify(vocab),
+      '[]',
+      nowIso,
+      nowIso,
+    ],
+  );
 
-    const packRow = appDb
-      .prepare('SELECT id FROM daily_packs WHERE pack_date = ?')
-      .get(packDate) as { id: number };
-    const packId = Number(packRow.id);
-
-    appDb.prepare('DELETE FROM daily_pack_articles WHERE pack_id = ?').run(packId);
-    const linkStmt = appDb.prepare(
-      'INSERT INTO daily_pack_articles (pack_id, article_id, position) VALUES (?, ?, ?)',
-    );
-    collectedArticles.forEach((art, idx) => {
-      linkStmt.run(packId, art.id, idx);
-    });
-
-    appDb.exec('COMMIT');
-  } catch (err) {
-    appDb.exec('ROLLBACK');
-    throw err;
+  const packRow = await appDb.queryOne<{ id: number }>(
+    'SELECT id FROM daily_packs WHERE pack_date = ?',
+    [packDate],
+  );
+  if (!packRow) {
+    throw new Error('Failed to resolve saved daily pack ID');
   }
+  const packId = Number(packRow.id);
+
+  const linkStatements: SqlStatement[] = [
+    { sql: 'DELETE FROM daily_pack_articles WHERE pack_id = ?', args: [packId] },
+    ...collectedArticles.map((art, idx) => ({
+      sql: 'INSERT INTO daily_pack_articles (pack_id, article_id, position) VALUES (?, ?, ?)',
+      args: [packId, art.id, idx],
+    })),
+  ];
+  await appDb.batch(linkStatements);
 
   emit({ step: 'assemble', status: 'done', message: 'Daily pack ready!', progress: 100 });
 
-  const finalPack = getPackByDate(appDb, packDate);
+  const finalPack = await getPackByDate(appDb, packDate);
   if (!finalPack) {
     throw new Error('Failed to load generated daily pack');
   }

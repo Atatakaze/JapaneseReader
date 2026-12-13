@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { requireAuth } from '../auth/middleware.js';
+import type { AppDb } from '../db/app-db.js';
 import { getDictionaryStatus } from '../dict/dictionary-db.js';
 import { getGrammarById, getGrammarCount, searchGrammar } from '../dict/grammar.js';
 import {
@@ -26,13 +26,13 @@ const TokenizeBodySchema = z.object({
   text: z.string().max(10_000),
 });
 
-export function createDictRouter(appDb: DatabaseSync, dictCtx: DictContext): Router {
+export function createDictRouter(appDb: AppDb, dictCtx: DictContext): Router {
   const router = Router();
   router.use(requireAuth(appDb));
 
-  router.get('/status', (_req, res) => {
+  router.get('/status', async (_req, res) => {
     const dictStatus = getDictionaryStatus(dictCtx.db);
-    const grammarCount = getGrammarCount(appDb);
+    const grammarCount = await getGrammarCount(appDb);
     res.json({
       ...dictStatus,
       grammarCount,
@@ -57,7 +57,7 @@ export function createDictRouter(appDb: DatabaseSync, dictCtx: DictContext): Rou
     res.status(202).json({ started: true, mode });
   });
 
-  router.get('/search', (req, res) => {
+  router.get('/search', async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q : '';
     const tab = typeof req.query.tab === 'string' ? req.query.tab : 'words';
     const level = typeof req.query.level === 'string' ? req.query.level : undefined;
@@ -73,7 +73,7 @@ export function createDictRouter(appDb: DatabaseSync, dictCtx: DictContext): Rou
     }
 
     if (tab === 'grammar') {
-      res.json({ tab, query: q, results: searchGrammar(appDb, q, level) });
+      res.json({ tab, query: q, results: await searchGrammar(appDb, q, level) });
       return;
     }
 
@@ -111,8 +111,8 @@ export function createDictRouter(appDb: DatabaseSync, dictCtx: DictContext): Rou
     res.json(detail);
   });
 
-  router.get('/grammar/:id', (req, res) => {
-    const detail = getGrammarById(appDb, req.params.id);
+  router.get('/grammar/:id', async (req, res) => {
+    const detail = await getGrammarById(appDb, req.params.id);
     if (!detail) {
       res.status(404).json({ error: 'Grammar point not found' });
       return;

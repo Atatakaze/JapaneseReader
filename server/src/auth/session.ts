@@ -1,89 +1,150 @@
 import crypto from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { AppDb } from '../db/app-db.js';
 import { hashPassword } from './password.js';
 
 export const SESSION_COOKIE = 'jr_session';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const PASSWORD_KEY = 'auth_password_hash';
+const USERNAME_KEY = 'auth_username';
+
+export function normalizeUsername(username: string): string {
+  return username.trim().toLowerCase();
+}
 
 export function hashSessionToken(rawToken: string): string {
   return crypto.createHash('sha256').update(rawToken).digest('hex');
 }
 
-export function createSession(db: DatabaseSync): { token: string; expiresAt: Date } {
+export async function createSession(db: AppDb): Promise<{ token: string; expiresAt: Date }> {
   const token = crypto.randomBytes(32).toString('base64url');
   const tokenHash = hashSessionToken(token);
   const now = new Date();
   const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
 
-  db.prepare(
+  await db.run(
     'INSERT INTO sessions (id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?)',
-  ).run(tokenHash, now.toISOString(), expiresAt.toISOString(), now.toISOString());
+    [tokenHash, now.toISOString(), expiresAt.toISOString(), now.toISOString()],
+  );
 
   return { token, expiresAt };
 }
 
-export function validateSession(db: DatabaseSync, rawToken: string | undefined): boolean {
+export async function validateSession(
+  db: AppDb,
+  rawToken: string | undefined,
+): Promise<boolean> {
   if (!rawToken) {
     return false;
   }
 
   const nowIso = new Date().toISOString();
-  db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowIso);
-
   const tokenHash = hashSessionToken(rawToken);
-  const row = db
-    .prepare('SELECT id, expires_at FROM sessions WHERE id = ?')
-    .get(tokenHash) as { id: string; expires_at: string } | undefined;
+  const row = await db.queryOne<{ id: string; expires_at: string }>(
+    'SELECT id, expires_at FROM sessions WHERE id = ?',
+    [tokenHash],
+  );
 
   if (!row || row.expires_at <= nowIso) {
+    if (row) {
+      await db.run('DELETE FROM sessions WHERE id = ?', [tokenHash]);
+    }
     return false;
   }
 
-  db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(nowIso, tokenHash);
+  await db.run('UPDATE sessions SET last_seen_at = ? WHERE id = ?', [nowIso, tokenHash]);
   return true;
 }
 
-export function deleteSession(db: DatabaseSync, rawToken: string | undefined): void {
+export async function deleteSession(
+  db: AppDb,
+  rawToken: string | undefined,
+): Promise<void> {
   if (!rawToken) {
     return;
   }
   const tokenHash = hashSessionToken(rawToken);
-  db.prepare('DELETE FROM sessions WHERE id = ?').run(tokenHash);
+  await db.run('DELETE FROM sessions WHERE id = ?', [tokenHash]);
 }
 
-export function deleteOtherSessions(db: DatabaseSync, keepRawToken: string | undefined): void {
+export async function deleteOtherSessions(
+  db: AppDb,
+  keepRawToken: string | undefined,
+): Promise<void> {
   if (!keepRawToken) {
-    db.prepare('DELETE FROM sessions').run();
+    await db.run('DELETE FROM sessions');
     return;
   }
   const keepHash = hashSessionToken(keepRawToken);
-  db.prepare('DELETE FROM sessions WHERE id != ?').run(keepHash);
+  await db.run('DELETE FROM sessions WHERE id != ?', [keepHash]);
 }
 
-export function getStoredPasswordHash(db: DatabaseSync): string | null {
-  const row = db
-    .prepare('SELECT value FROM settings WHERE key = ?')
-    .get(PASSWORD_KEY) as { value: string } | undefined;
+export async function getStoredPasswordHash(db: AppDb): Promise<string | null> {
+  const row = await db.queryOne<{ value: string }>('SELECT value FROM settings WHERE key = ?', [
+    PASSWORD_KEY,
+  ]);
   return row ? row.value : null;
 }
 
-export function isPasswordInitialized(db: DatabaseSync): boolean {
-  return getStoredPasswordHash(db) !== null;
+export async function getStoredUsername(db: AppDb): Promise<string | null> {
+  const row = await db.queryOne<{ value: string }>('SELECT value FROM settings WHERE key = ?', [
+    USERNAME_KEY,
+  ]);
+  return row ? row.value : null;
 }
 
-export function savePasswordHash(db: DatabaseSync, hash: string): void {
+export async function isPasswordInitialized(db: AppDb): Promise<boolean> {
+  return (await getStoredPasswordHash(db)) !== null;
+}
+
+export async function saveCredentials(
+  db: AppDb,
+  username: string,
+  secretHash: string,
+): Promise<void> {
   const nowIso = new Date().toISOString();
-  db.prepare(
+  const normalized = normalizeUsername(username);
+  await db.batch([
+    {
+      sql: `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      args: [USERNAME_KEY, normalized, nowIso],
+    },
+    {
+      sql: `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      args: [PASSWORD_KEY, secretHash, nowIso],
+    },
+  ]);
+}
+
+export async function savePasswordHash(db: AppDb, hash: string): Promise<void> {
+  const nowIso = new Date().toISOString();
+  await db.run(
     `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-  ).run(PASSWORD_KEY, hash, nowIso);
+    [PASSWORD_KEY, hash, nowIso],
+  );
 }
 
-export function initPasswordFromEnv(db: DatabaseSync, appPasswordEnv: string): void {
-  const trimmed = appPasswordEnv.trim();
-  if (!trimmed || isPasswordInitialized(db)) {
+export async function resetAuthIfRequested(db: AppDb, resetAuth: boolean): Promise<void> {
+  if (!resetAuth) {
     return;
   }
-  savePasswordHash(db, hashPassword(trimmed));
+  await db.batch([
+    { sql: 'DELETE FROM settings WHERE key IN (?, ?)', args: [USERNAME_KEY, PASSWORD_KEY] },
+    { sql: 'DELETE FROM sessions' },
+  ]);
+}
+
+export async function initCredentialsFromEnv(
+  db: AppDb,
+  appUsernameEnv: string,
+  appPasswordEnv: string,
+): Promise<void> {
+  const trimmedSecret = appPasswordEnv.trim();
+  if (!trimmedSecret || (await isPasswordInitialized(db))) {
+    return;
+  }
+  const username = appUsernameEnv.trim() || 'reader';
+  await saveCredentials(db, username, hashPassword(trimmedSecret));
 }

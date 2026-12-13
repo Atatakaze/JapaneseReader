@@ -41,9 +41,10 @@ describe('Gemini wrapper, NT$ budget gate & Daily Pack generation', () => {
     geminiApiKeyEnv?: string;
     fetchImpl?: FetchLike;
   }) {
-    const instance = createApp({
+    const instance = await createApp({
       dbPath: ':memory:',
       dictDbPath: ':memory:',
+      appUsernameEnv: 'tester',
       appPasswordEnv: 'packs-test-pw',
       geminiApiKeyEnv: options.geminiApiKeyEnv ?? 'AIzaMockKey123456',
       disableRateLimit: true,
@@ -56,11 +57,12 @@ describe('Gemini wrapper, NT$ budget gate & Daily Pack generation', () => {
 
     const loginRes = await request(instance.app)
       .post('/api/auth/login')
-      .send({ password: 'packs-test-pw' });
+      .send({ username: 'tester', apiKey: 'packs-test-pw' });
 
     return {
       ...instance,
       cookies: loginRes.headers['set-cookie'] as string[],
+      token: loginRes.body.token as string,
     };
   }
 
@@ -174,10 +176,11 @@ describe('Gemini wrapper, NT$ budget gate & Daily Pack generation', () => {
         gemini: { monthlyBudgetTwd: 10, usdToTwd: 32 },
       });
 
-    db.prepare(
+    await db.run(
       `INSERT INTO gemini_usage (created_at, purpose, model, input_tokens, output_tokens, thinking_tokens, cost_usd)
        VALUES (?, 'chat', 'gemini-3.8-flash', 1000, 1000, 0, 1.0)`,
-    ).run(new Date().toISOString());
+      [new Date().toISOString()],
+    );
 
     const estRes = await request(app).post('/api/packs/estimate').set('Cookie', cookies).send({});
     expect(estRes.body.withinBudget).toBe(false);
@@ -228,5 +231,52 @@ describe('Gemini wrapper, NT$ budget gate & Daily Pack generation', () => {
     expect(genRes.status).toBe(200);
     expect(attempts).toBe(2);
     expect(genRes.body.pack.articles[0].title).toBe('リトライ成功記事');
+  });
+
+  it('uses per-request X-Gemini-Key header when no server env/DB key is configured', async () => {
+    let seenApiKey = '';
+    const { app, db, token } = await bootAuthed({
+      geminiApiKeyEnv: '',
+      geminiTransport: async (params) => {
+        seenApiKey = params.apiKey;
+        return {
+          text: JSON.stringify({
+            title: 'セッションキー記事',
+            body: 'セッションキーだけで記事を作成しました。',
+            category: 'daily-life',
+            level: 'N3',
+          }),
+          inputTokens: 300,
+          outputTokens: 250,
+          thinkingTokens: 0,
+        };
+      },
+    });
+
+    await request(app)
+      .patch('/api/settings')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ dailyPack: { realCount: 0, llmCount: 1, songCount: 0, vocabCount: 5 } });
+
+    const sessionKey = 'AIzaSySessionHeaderOnly9999';
+    const estRes = await request(app)
+      .post('/api/packs/estimate')
+      .set('Authorization', `Bearer ${token}`)
+      .set('X-Gemini-Key', sessionKey)
+      .send({});
+    expect(estRes.status).toBe(200);
+    expect(estRes.body.hasApiKey).toBe(true);
+
+    const genRes = await request(app)
+      .post('/api/packs/generate')
+      .set('Authorization', `Bearer ${token}`)
+      .set('X-Gemini-Key', sessionKey)
+      .send({ mode: 'replace', packDate: '2026-12-13' });
+    expect(genRes.status).toBe(200);
+    expect(seenApiKey).toBe(sessionKey);
+
+    // Ensure session key was never persisted to DB
+    const rows = await db.queryAll<{ key: string; value: string }>('SELECT key, value FROM settings');
+    expect(JSON.stringify(rows)).not.toContain(sessionKey);
   });
 });

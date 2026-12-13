@@ -1,8 +1,8 @@
 import { Router } from 'express';
-import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { requireAuth } from '../auth/middleware.js';
+import { extractRequestGeminiKey, requireAuth } from '../auth/middleware.js';
 import type { AppConfig } from '../config.js';
+import type { AppDb } from '../db/app-db.js';
 import type { DictContext } from '../dict/importer.js';
 import { BudgetExceededError, MissingApiKeyError, type GeminiService } from '../gemini/client.js';
 import {
@@ -20,7 +20,7 @@ const GenerateBodySchema = z.object({
 });
 
 export function createPacksRouter(
-  appDb: DatabaseSync,
+  appDb: AppDb,
   dictCtx: DictContext,
   gemini: GeminiService,
   config: AppConfig,
@@ -29,23 +29,26 @@ export function createPacksRouter(
   const router = Router();
   router.use(requireAuth(appDb));
 
-  router.get('/today', (req, res) => {
+  router.get('/today', async (req, res) => {
     const date =
       typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
         ? req.query.date
         : getLocalDateString();
-    const pack = getPackByDate(appDb, date);
+    const pack = await getPackByDate(appDb, date);
     res.json({ date, pack });
   });
 
-  router.post('/estimate', (req, res) => {
+  router.post('/estimate', async (req, res) => {
     const mode = req.body?.mode === 'add-one' ? 'add-one' : 'replace';
-    const settings = getSettings(appDb);
-    const estimate = estimatePackGeneration(
+    const settings = await getSettings(appDb);
+    const sessionApiKey = extractRequestGeminiKey(req);
+    const estimate = await estimatePackGeneration(
       appDb,
       settings,
       config.geminiApiKeyEnv,
-      mode === 'add-one' ? { realCount: 0, llmCount: 1, songCount: 0 } : undefined,
+      mode === 'add-one'
+        ? { realCount: 0, llmCount: 1, songCount: 0, sessionApiKey }
+        : { sessionApiKey },
     );
     res.json(estimate);
   });
@@ -58,7 +61,8 @@ export function createPacksRouter(
     }
 
     const wantsSse = (req.headers.accept || '').includes('text/event-stream');
-    const settings = getSettings(appDb);
+    const settings = await getSettings(appDb);
+    const sessionApiKey = extractRequestGeminiKey(req);
 
     if (wantsSse) {
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -75,6 +79,7 @@ export function createPacksRouter(
           mode: parsed.data.mode ?? 'replace',
           packDate: parsed.data.packDate,
           fetchImpl,
+          sessionApiKey,
           onProgress: (ev) => sendEvent('progress', ev),
         });
         sendEvent('complete', { pack });
@@ -93,12 +98,12 @@ export function createPacksRouter(
       return;
     }
 
-    // Standard JSON mode (used by tests & non-streaming callers)
     try {
       const pack = await generateDailyPack(appDb, dictCtx.db, gemini, settings, {
         mode: parsed.data.mode ?? 'replace',
         packDate: parsed.data.packDate,
         fetchImpl,
+        sessionApiKey,
       });
       res.json({ pack });
     } catch (err) {
