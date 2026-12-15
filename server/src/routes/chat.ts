@@ -6,6 +6,7 @@ import {
   explainDictionaryItem,
   listChatMessages,
   sendArticleChat,
+  sendPracticeChat,
 } from '../chat/service.js';
 import type { AppDb } from '../db/app-db.js';
 import { BudgetExceededError, MissingApiKeyError, type GeminiService } from '../gemini/client.js';
@@ -20,6 +21,19 @@ const ExplainBodySchema = z.object({
   term: z.string().trim().min(1).max(200),
   id: z.string().max(100).optional(),
   context: z.string().max(500).optional(),
+});
+
+const PracticeChatBodySchema = z.object({
+  message: z.string().trim().min(1, 'Message is required').max(2000),
+  history: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string().trim().min(1).max(2000),
+      }),
+    )
+    .max(40)
+    .optional(),
 });
 
 export function createChatRouter(appDb: AppDb, gemini: GeminiService): Router {
@@ -143,6 +157,35 @@ export function createChatRouter(appDb: AppDb, gemini: GeminiService): Router {
         return;
       }
       res.status(500).json({ error: err instanceof Error ? err.message : 'Explain failed' });
+    }
+  });
+
+  router.post('/practice-chat', async (req, res) => {
+    const parsed = PracticeChatBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid message' });
+      return;
+    }
+
+    const sessionApiKey = extractRequestGeminiKey(req);
+
+    try {
+      const result = await sendPracticeChat(appDb, gemini, {
+        message: parsed.data.message,
+        history: parsed.data.history,
+        sessionApiKey,
+      });
+      res.json(result);
+    } catch (err) {
+      if (err instanceof BudgetExceededError) {
+        res.status(402).json({ code: err.code, error: err.message });
+        return;
+      }
+      if (err instanceof MissingApiKeyError) {
+        res.status(400).json({ code: err.code, error: err.message });
+        return;
+      }
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Practice chat failed' });
     }
   });
 

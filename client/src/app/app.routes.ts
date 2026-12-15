@@ -20,6 +20,13 @@ export const routes: Routes = [
           import('./pages/today/today.component').then((m) => m.TodayComponent),
       },
       {
+        path: 'conversation',
+        loadComponent: () =>
+          import('./pages/conversation/conversation.component').then(
+            (m) => m.ConversationComponent,
+          ),
+      },
+      {
         path: 'read/:id',
         loadComponent: () =>
           import('./pages/reader/reader.component').then((m) => m.ReaderComponent),

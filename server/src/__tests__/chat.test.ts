@@ -130,4 +130,165 @@ describe('Article Chat Tutor & Dictionary Explain API', () => {
     expect(second.body.explanation).toContain('Detailed nuance');
     expect(calls).toBe(1);
   });
+
+  it('handles stateless Japanese conversation practice with X-Gemini-Key, active JLPT level, coaching notes, and usage logging', async () => {
+    let capturedApiKey = '';
+    let capturedSystem = '';
+    let capturedInput = '';
+    let callCount = 0;
+
+    const instance = await createApp({
+      dbPath: ':memory:',
+      dictDbPath: ':memory:',
+      appUsernameEnv: 'tester',
+      appPasswordEnv: 'practice-test-pw',
+      geminiApiKeyEnv: '',
+      disableRateLimit: true,
+      cookieSecure: 'false',
+      geminiTransport: async (params) => {
+        callCount += 1;
+        capturedApiKey = params.apiKey;
+        capturedSystem = params.systemInstruction ?? '';
+        capturedInput = params.input;
+        if (callCount === 1) {
+          return {
+            text: JSON.stringify({
+              reply: 'いいですね！どんな映画を見ましたか？',
+              coaching: 'Use 「映画を見ました」 instead of 「映画を見ります」.',
+            }),
+            inputTokens: 320,
+            outputTokens: 90,
+            thinkingTokens: 0,
+          };
+        }
+        return {
+          text: JSON.stringify({
+            reply: 'ジブリ映画は音楽も素敵ですよね！一番好きな作品は何ですか？',
+            coaching: '',
+          }),
+          inputTokens: 410,
+          outputTokens: 85,
+          thinkingTokens: 0,
+        };
+      },
+    });
+    instances.push(instance);
+
+    // Requires auth
+    expect(
+      (await request(instance.app).post('/api/practice-chat').send({ message: 'こんにちは' }))
+        .status,
+    ).toBe(401);
+
+    const loginRes = await request(instance.app)
+      .post('/api/auth/login')
+      .send({ username: 'tester', apiKey: 'practice-test-pw' });
+    const token = loginRes.body.token as string;
+    const sessionKey = 'AIzaPracticeSessionKey999';
+
+    // Switch active level to N2
+    await request(instance.app)
+      .patch('/api/settings')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ level: 'N2' });
+
+    // Reject blank message
+    expect(
+      (
+        await request(instance.app)
+          .post('/api/practice-chat')
+          .set('Authorization', `Bearer ${token}`)
+          .set('X-Gemini-Key', sessionKey)
+          .send({ message: '   ' })
+      ).status,
+    ).toBe(400);
+
+    // Turn 1: with coaching note
+    const turn1 = await request(instance.app)
+      .post('/api/practice-chat')
+      .set('Authorization', `Bearer ${token}`)
+      .set('X-Gemini-Key', sessionKey)
+      .send({
+        message: '昨日、映画を見ります。',
+        history: [{ role: 'assistant', content: '週末は何をしましたか？' }],
+      });
+
+    expect(turn1.status).toBe(200);
+    expect(turn1.body).toEqual({
+      reply: 'いいですね！どんな映画を見ましたか？',
+      coaching: 'Use 「映画を見ました」 instead of 「映画を見ります」.',
+      level: 'N2',
+    });
+    expect(capturedApiKey).toBe(sessionKey);
+    expect(capturedSystem).toContain('N2');
+    expect(capturedInput).toContain('週末は何をしましたか？');
+
+    // Turn 2: empty coaching normalized to null
+    const turn2 = await request(instance.app)
+      .post('/api/practice-chat')
+      .set('Authorization', `Bearer ${token}`)
+      .set('X-Gemini-Key', sessionKey)
+      .send({
+        message: 'ジブリの映画を見ました。',
+        history: [
+          { role: 'user', content: '昨日、映画を見ります。' },
+          { role: 'assistant', content: 'いいですね！どんな映画を見ましたか？' },
+        ],
+      });
+
+    expect(turn2.status).toBe(200);
+    expect(turn2.body.coaching).toBeNull();
+
+    // Scratchpad stays stateless (zero rows in chat_messages), usage logged as practice_chat
+    const chatRows = await instance.db.queryAll('SELECT * FROM chat_messages');
+    expect(chatRows).toHaveLength(0);
+
+    const usageRows = await instance.db.queryAll<{ purpose: string }>(
+      "SELECT purpose FROM gemini_usage WHERE purpose = 'practice_chat'",
+    );
+    expect(usageRows).toHaveLength(2);
+  });
+
+  it('blocks practice chat when monthly NT$ budget cap would be exceeded', async () => {
+    const instance = await createApp({
+      dbPath: ':memory:',
+      dictDbPath: ':memory:',
+      appUsernameEnv: 'tester',
+      appPasswordEnv: 'budget-test-pw',
+      geminiApiKeyEnv: 'AIzaBudgetKey',
+      disableRateLimit: true,
+      cookieSecure: 'false',
+      geminiTransport: async () => ({
+        text: JSON.stringify({ reply: 'こんにちは！', coaching: '' }),
+        inputTokens: 100,
+        outputTokens: 50,
+        thinkingTokens: 0,
+      }),
+    });
+    instances.push(instance);
+
+    const loginRes = await request(instance.app)
+      .post('/api/auth/login')
+      .send({ username: 'tester', apiKey: 'budget-test-pw' });
+    const token = loginRes.body.token as string;
+
+    await request(instance.app)
+      .patch('/api/settings')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ gemini: { monthlyBudgetTwd: 1 } });
+
+    await instance.db.run(
+      `INSERT INTO gemini_usage (created_at, purpose, model, input_tokens, output_tokens, thinking_tokens, cost_usd)
+       VALUES (?, 'practice_chat', 'gemini-3.8-flash', 1000, 1000, 0, 1.0)`,
+      [new Date().toISOString()],
+    );
+
+    const blocked = await request(instance.app)
+      .post('/api/practice-chat')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ message: 'こんにちは' });
+
+    expect(blocked.status).toBe(402);
+    expect(blocked.body.code).toBe('BUDGET_EXCEEDED');
+  });
 });

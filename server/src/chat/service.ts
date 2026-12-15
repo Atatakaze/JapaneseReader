@@ -1,5 +1,6 @@
 import type { AppDb } from '../db/app-db.js';
 import type { GeminiService } from '../gemini/client.js';
+import { getSettings } from '../settings/service.js';
 
 export interface ChatMessage {
   id: number;
@@ -176,4 +177,87 @@ export async function explainDictionaryItem(
   }
 
   return { explanation, cached: false };
+}
+
+export interface PracticeChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface PracticeChatResult {
+  reply: string;
+  coaching: string | null;
+  level: string;
+}
+
+const MAX_PRACTICE_HISTORY_TURNS = 12;
+
+const PRACTICE_CHAT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    reply: { type: 'string' },
+    coaching: { type: 'string' },
+  },
+  required: ['reply'],
+};
+
+export async function sendPracticeChat(
+  appDb: AppDb,
+  gemini: GeminiService,
+  input: {
+    message: string;
+    history?: PracticeChatTurn[];
+    sessionApiKey?: string;
+  },
+): Promise<PracticeChatResult> {
+  const settings = await getSettings(appDb);
+  const level = settings.level;
+  const trimmedMsg = input.message.trim();
+
+  const recentHistory = (input.history ?? [])
+    .filter((turn) => turn.content.trim().length > 0)
+    .slice(-MAX_PRACTICE_HISTORY_TURNS);
+
+  const historyText = recentHistory
+    .map((turn) => `${turn.role === 'user' ? 'Learner' : 'Partner'}: ${turn.content.trim()}`)
+    .join('\n');
+
+  const prompt = [
+    historyText ? `Conversation so far:\n${historyText}` : '',
+    `Learner's latest message:\n${trimmedMsg}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const systemInstruction = [
+    `You are a warm, natural Japanese conversation partner helping a JLPT ${level} learner practice real Japanese conversation.`,
+    `Reply naturally in Japanese matched to JLPT ${level} vocabulary and grammar (2 to 4 concise sentences, ending with a natural follow-up question when appropriate).`,
+    'Use polite Japanese (です/ます) unless the learner writes in casual form.',
+    'If the learner writes in English or asks how to say something, answer briefly and encourage them in Japanese.',
+    'Return JSON with:',
+    '- "reply": your Japanese conversational response only (no English explanations inside reply).',
+    '- "coaching": a brief, friendly English coaching note (1 to 3 sentences) ONLY when the learner\'s Japanese has a grammar, particle, or wording mistake or a clearly more natural phrasing—quote the improved Japanese briefly. If their Japanese is already natural or they wrote in English, set "coaching" to an empty string "".',
+  ].join(' ');
+
+  const { data } = await gemini.generateJson<{ reply?: string; coaching?: string | null }>({
+    purpose: 'practice_chat',
+    systemInstruction,
+    input: prompt,
+    jsonSchema: PRACTICE_CHAT_SCHEMA,
+    estimatedInputTokens: Math.max(300, Math.ceil(prompt.length / 2) + 180),
+    estimatedOutputTokens: 450,
+    apiKeyOverride: input.sessionApiKey,
+  });
+
+  const reply = typeof data.reply === 'string' ? data.reply.trim() : '';
+  if (!reply) {
+    throw new Error('Gemini returned an empty conversation reply');
+  }
+
+  const rawCoaching = typeof data.coaching === 'string' ? data.coaching.trim() : '';
+  return {
+    reply,
+    coaching: rawCoaching.length > 0 ? rawCoaching : null,
+    level,
+  };
 }

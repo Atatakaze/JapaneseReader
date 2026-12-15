@@ -299,3 +299,14 @@ export interface ChatMessage {
   attachedSentence: string | null;
   createdAt: string;
 }
+
+export interface PracticeChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface PracticeChatResponse {
+  reply: string;
+  coaching: string | null;
+  level: string;
+}

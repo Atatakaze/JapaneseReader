@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { ApiConfigService } from './api-config.service';
-import type { ChatMessage } from './models';
+import type { ChatMessage, PracticeChatResponse, PracticeChatTurn } from './models';
 import { buildAuthHeaders } from './session-store';
 
 @Injectable({ providedIn: 'root' })
@@ -90,6 +90,15 @@ export class ChatService {
   }): Promise<{ explanation: string; cached: boolean }> {
     return firstValueFrom(
       this.http.post<{ explanation: string; cached: boolean }>('/api/dict/explain', payload),
+    );
+  }
+
+  async sendPracticeChat(
+    message: string,
+    history: PracticeChatTurn[],
+  ): Promise<PracticeChatResponse> {
+    return firstValueFrom(
+      this.http.post<PracticeChatResponse>('/api/practice-chat', { message, history }),
     );
   }
 }

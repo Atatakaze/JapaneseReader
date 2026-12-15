@@ -4,7 +4,12 @@ import type { AppSettings, ModelPrice } from '../settings/schema.js';
 import { getEffectiveApiKey, getSettings } from '../settings/service.js';
 import { getUsageSummary, usdToTwd } from '../usage/service.js';
 
-export type GeminiPurpose = 'generate_article' | 'detect_grammar' | 'chat' | 'explain';
+export type GeminiPurpose =
+  | 'generate_article'
+  | 'detect_grammar'
+  | 'chat'
+  | 'practice_chat'
+  | 'explain';
 
 export interface GeminiRawCallParams {
   model: string;

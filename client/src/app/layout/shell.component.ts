@@ -53,6 +53,14 @@ import { formatNtd, formatTokens, UsageService } from '../core/usage.service';
           </a>
           <a
             mat-list-item
+            routerLink="/conversation"
+            routerLinkActive="nav-active"
+            (click)="isHandset() && drawer.close()"
+          >
+            Conversation
+          </a>
+          <a
+            mat-list-item
             routerLink="/dictionary"
             routerLinkActive="nav-active"
             (click)="isHandset() && drawer.close()"
