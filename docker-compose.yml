@@ -1,14 +1,37 @@
 services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    container_name: japanese-reader-tailscale
+    hostname: ${TS_HOSTNAME:-japanese-reader}
+    restart: unless-stopped
+    environment:
+      TS_AUTHKEY: "${TS_AUTHKEY:-}"
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - ./tailscale/state:/var/lib/tailscale
+      - ./tailscale/serve.json:/config/serve.json:ro
+    # Zero host ports exposed by default (access via https://japanese-reader.<your-tailnet>.ts.net).
+    # Optional: uncomment below only if you also want plain HTTP access on your home LAN:
+    # ports:
+    #   - "${PORT:-3000}:3000"
+
   japanese-reader:
     build: .
     container_name: japanese-reader
     restart: unless-stopped
-    ports:
-      - "${PORT:-3000}:3000"
+    network_mode: service:tailscale
+    depends_on:
+      - tailscale
     volumes:
       - ./data:/app/data
     env_file:
       - .env
     environment:
-      TRUST_PROXY: "${TRUST_PROXY:-1}"
-      DATA_DIR: "/app/data"
+      PORT: "3000"
+      DATA_DIR: /app/data
+      TRUST_PROXY: "1"
+      COOKIE_SECURE: auto
+      TURSO_DATABASE_URL: ""
+      TURSO_AUTH_TOKEN: ""
